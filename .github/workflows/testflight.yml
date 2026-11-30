@@ -70,6 +70,8 @@ jobs:
           PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
           KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
 
+          set -x
+
           # Decode base64 secrets reliably using python3
           python3 -c "import os, base64; open(os.environ['CERTIFICATE_PATH'], 'wb').write(base64.b64decode(os.environ['BUILD_CERTIFICATE_BASE64']))"
           python3 -c "import os, base64; open(os.environ['PP_PATH'], 'wb').write(base64.b64decode(os.environ['BUILD_PROVISION_PROFILE_BASE64']))"
@@ -82,20 +84,38 @@ jobs:
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
-          # Import certificate to temporary keychain
-          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          # Import certificate to temporary keychain (handles both modern PBES2 and legacy 3DES ciphers)
+          if ! security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"; then
+            echo "Direct PKCS12 import failed; converting to legacy 3DES PKCS12..."
+            openssl pkcs12 -in "$CERTIFICATE_PATH" -nodes -passin "pass:$P12_PASSWORD" 2>/dev/null | \
+              openssl pkcs12 -export -out "$RUNNER_TEMP/legacy.p12" -passout "pass:$P12_PASSWORD" -legacy 2>/dev/null || true
+            security import "$RUNNER_TEMP/legacy.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          fi
+
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" || true
           
-          # Configure keychain search list
-          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
-          security default-keychain -s "$KEYCHAIN_PATH"
+          # Set default keychain
+          security list-keychain -d user -s "$KEYCHAIN_PATH" || true
+          security default-keychain -s "$KEYCHAIN_PATH" || true
 
-          # Extract UUID and install provisioning profile
-          PROFILE_UUID=$(security cms -D -i "$PP_PATH" 2>/dev/null | plutil -extract UUID raw - 2>/dev/null || echo "0a347334-94fb-4e5f-a85c-6d0fd5cf4859")
-          echo "Installing profile with UUID: $PROFILE_UUID"
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/${PROFILE_UUID}.mobileprovision
-          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/Rollercoaster_AppStore_Profile.mobileprovision
+          # Extract UUID and install provisioning profile via Python
+          python3 -c "
+import os, plistlib, subprocess, shutil
+pp_path = os.environ['PP_PATH']
+try:
+    xml = subprocess.check_output(['security', 'cms', '-D', '-i', pp_path])
+    data = plistlib.loads(xml)
+    uuid = str(data.get('UUID', '0a347334-94fb-4e5f-a85c-6d0fd5cf4859'))
+except Exception as e:
+    print('Notice parsing profile XML:', e)
+    uuid = '0a347334-94fb-4e5f-a85c-6d0fd5cf4859'
+
+print(f'Installing provisioning profile (UUID: {uuid})...')
+dest_dir = os.path.expanduser('~/Library/MobileDevice/Provisioning Profiles')
+os.makedirs(dest_dir, exist_ok=True)
+shutil.copy(pp_path, os.path.join(dest_dir, f'{uuid}.mobileprovision'))
+shutil.copy(pp_path, os.path.join(dest_dir, 'Rollercoaster_AppStore_Profile.mobileprovision'))
+"
 
       - name: Calculate Build Number
         id: versioning

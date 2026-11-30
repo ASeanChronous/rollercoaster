@@ -43,56 +43,14 @@ jobs:
         working-directory: mobile
         run: flutter test
 
-      - name: Install Apple Certificate and Provisioning Profile
-        env:
-          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      - name: Install Apple Certificate
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.P12_PASSWORD }}
+
+      - name: Install Provisioning Profile
         run: |
-          set -e
-
-          # Validate required secrets are present
-          if [ -z "$BUILD_CERTIFICATE_BASE64" ]; then
-            echo "::error::BUILD_CERTIFICATE_BASE64 secret is missing or empty! Please add it in Repo Settings -> Secrets."
-            exit 1
-          fi
-          if [ -z "$P12_PASSWORD" ]; then
-            echo "::error::P12_PASSWORD secret is missing or empty! Please add it in Repo Settings -> Secrets."
-            exit 1
-          fi
-          if [ -z "$KEYCHAIN_PASSWORD" ]; then
-            echo "::error::KEYCHAIN_PASSWORD secret is missing or empty! Please add it in Repo Settings -> Secrets."
-            exit 1
-          fi
-
-          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
-          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
-
-          # Decode base64 certificate reliably using python3
-          python3 -c "import os, base64; open(os.environ['CERTIFICATE_PATH'], 'wb').write(base64.b64decode(os.environ['BUILD_CERTIFICATE_BASE64'].strip()))"
-
-          echo "Certificate size: $(wc -c < $CERTIFICATE_PATH) bytes"
-
-          # Create temporary keychain
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-
-          # Import certificate to temporary keychain (handles both modern PBES2 and legacy 3DES ciphers)
-          if ! security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"; then
-            echo "Direct PKCS12 import failed; converting to legacy 3DES PKCS12..."
-            openssl pkcs12 -in "$CERTIFICATE_PATH" -nodes -passin "pass:$P12_PASSWORD" 2>/dev/null | \
-              openssl pkcs12 -export -out "$RUNNER_TEMP/legacy.p12" -passout "pass:$P12_PASSWORD" -legacy 2>/dev/null || true
-            security import "$RUNNER_TEMP/legacy.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          fi
-
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" || true
-          
-          # Set default keychain
-          security list-keychain -d user -s "$KEYCHAIN_PATH" || true
-          security default-keychain -s "$KEYCHAIN_PATH" || true
-
-          # Install provisioning profile directly from repository
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp mobile/ios/Rollercoaster_AppStore_Profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/0a347334-94fb-4e5f-a85c-6d0fd5cf4859.mobileprovision
           cp mobile/ios/Rollercoaster_AppStore_Profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/Rollercoaster_AppStore_Profile.mobileprovision
@@ -141,9 +99,3 @@ jobs:
           name: Rollercoaster-Release-IPA
           path: mobile/build/ios/ipa/*.ipa
           retention-days: 14
-
-      - name: Clean up Keychain
-        if: always()
-        run: |
-          security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
-          rm -f ~/Library/MobileDevice/Provisioning\ Profiles/*.mobileprovision || true

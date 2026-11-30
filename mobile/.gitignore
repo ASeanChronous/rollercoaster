@@ -53,6 +53,7 @@ ios-signing/
 *.key
 *.cer
 *.mobileprovision
+!ios/*.mobileprovision
 *.p8
 *.csr
 *.certSigningRequest

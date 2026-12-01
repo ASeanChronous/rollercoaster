@@ -1,35 +1,116 @@
+
 name: Deploy to TestFlight
 
 on:
   workflow_dispatch:
     inputs:
       build_name:
-        description: 'Version Name (e.g. 1.0.0)'
+        description: "Version Name (e.g. 1.0.0)"
         required: true
-        default: '1.0.0'
+        default: "1.0.0"
+        type: string
       build_number:
-        description: 'Build Number (leave empty to auto-increment from GitHub Run Number)'
+        description: "Build Number (optional)"
         required: false
-        default: ''
+        default: ""
+        type: string
+      runner:
+        description: "macOS Build Runner"
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-26
+          - macos-15-intel
+      upload:
+        description: "Upload to TestFlight"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: testflight-deployment
+  cancel-in-progress: false
 
 jobs:
   build-and-upload:
-    runs-on: macos-latest
-    timeout-minutes: 45
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+
+    env:
+      TEAM_ID: J99GL55Z8M
+      BUNDLE_ID: com.rollercoaster.rollercoasterMobile
+      PROFILE_NAME: Rollercoaster AppStore Profile
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Select compatible Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          XCODE=$(python3 - <<'PY'
+          import glob
+          import re
+          paths = glob.glob("/Applications/Xcode_26*.app")
+          def version(path):
+              return tuple(map(int, re.findall(r"\d+", path)))
+          if not paths:
+              raise SystemExit("Xcode 26 not found")
+          print(max(paths, key=version))
+          PY
+          )
+
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          sw_vers
+          uname -m
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
           cache: true
+
+      - name: Flutter diagnostics
+        run: |
+          flutter --version
+          flutter doctor -v
+
+      - name: Validate required secrets
+        env:
+          CERT: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          API_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          python3 - <<'PY'
+          import os
+
+          required = ["CERT", "PASSWORD"]
+
+          if os.environ["UPLOAD"].lower() == "true":
+              required += ["KEY_ID", "ISSUER", "API_KEY"]
+
+          missing = [
+              key for key in required
+              if not os.environ.get(key, "").strip()
+          ]
+
+          if missing:
+              raise SystemExit(
+                  "Missing secrets: " + ", ".join(missing)
+              )
+
+          print("Required secrets are present.")
+          PY
 
       - name: Install dependencies
         working-directory: mobile
@@ -43,67 +124,251 @@ jobs:
         working-directory: mobile
         run: flutter test
 
-      - name: Install Apple Certificate
+      - name: Install Apple Distribution Certificate
         uses: apple-actions/import-codesign-certs@v3
         with:
           p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           p12-password: ${{ secrets.P12_PASSWORD }}
 
-      - name: Install Provisioning Profile
+      - name: Install and validate provisioning profile
+        shell: bash
         run: |
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp mobile/ios/Rollercoaster_AppStore_Profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/0a347334-94fb-4e5f-a85c-6d0fd5cf4859.mobileprovision
-          cp mobile/ios/Rollercoaster_AppStore_Profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/Rollercoaster_AppStore_Profile.mobileprovision
-          echo "Provisioning profile installed successfully."
+          set -euo pipefail
 
-      - name: Verify Signing Identity & Profile
-        run: |
+          PROFILE="mobile/ios/Rollercoaster_AppStore_Profile.mobileprovision"
+          DECODED="$RUNNER_TEMP/profile.plist"
+
+          test -f "$PROFILE"
+
+          security cms -D -i "$PROFILE" > "$DECODED"
+
+          python3 - "$DECODED" <<'PY'
+          import os
+          import plistlib
+          import sys
+          import datetime
+          import hashlib
+          import subprocess
+
+          with open(sys.argv[1], "rb") as f:
+              p = plistlib.load(f)
+
+          entitlements = p["Entitlements"]
+
+          expected = (
+              os.environ["TEAM_ID"] + "." +
+              os.environ["BUNDLE_ID"]
+          )
+
+          assert p["Name"] == os.environ["PROFILE_NAME"], \
+              "Provisioning profile name mismatch"
+
+          assert os.environ["TEAM_ID"] in p["TeamIdentifier"], \
+              "Apple Team ID mismatch"
+
+          assert entitlements["application-identifier"] == expected, \
+              "Bundle identifier mismatch"
+
+          assert p["ExpirationDate"] > datetime.datetime.utcnow(), \
+              "Provisioning profile expired"
+
+          assert not entitlements.get("get-task-allow", False), \
+              "Development profile cannot be used"
+
+          assert not p.get("ProvisionedDevices"), \
+              "Expected an App Store profile"
+
+          assert not p.get("ProvisionsAllDevices", False), \
+              "Enterprise profile cannot be used"
+
+          identities = subprocess.check_output(
+              ["security", "find-identity", "-v", "-p", "codesigning"],
+              text=True
+          ).upper()
+
+          fingerprints = [
+              hashlib.sha1(cert).hexdigest().upper()
+              for cert in p["DeveloperCertificates"]
+          ]
+
+          assert any(fp in identities for fp in fingerprints), \
+              "Installed certificate does not match profile"
+
+          print("Profile:", p["Name"])
+          print("UUID:", p["UUID"])
+          print("Expires:", p["ExpirationDate"])
+          print("Signing validation passed.")
+          PY
+
+          UUID=$(/usr/libexec/PlistBuddy \
+            -c "Print :UUID" "$DECODED")
+
+          for DIR in \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          do
+            mkdir -p "$DIR"
+            cp "$PROFILE" "$DIR/$UUID.mobileprovision"
+          done
+
           security find-identity -v -p codesigning
-          ls -la ~/Library/MobileDevice/Provisioning\ Profiles/
 
-      - name: Calculate Build Number
+      - name: Calculate build version
         id: versioning
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          if [ -n "${{ github.event.inputs.build_number }}" ]; then
-            echo "build_number=${{ github.event.inputs.build_number }}" >> $GITHUB_OUTPUT
-          else
-            echo "build_number=${{ github.run_number }}" >> $GITHUB_OUTPUT
-          fi
+          python3 - <<'PY'
+          import os
+          import re
+          import time
 
-      - name: Build Signed iOS IPA
+          version = os.environ["BUILD_NAME"]
+          number = os.environ["BUILD_NUMBER"].strip()
+
+          if not number:
+              number = str(int(time.time()))
+
+          assert re.fullmatch(r"\d+\.\d+\.\d+", version), \
+              "Invalid version name"
+
+          assert re.fullmatch(r"[1-9]\d*", number), \
+              "Invalid build number"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"build_name={version}\n")
+              f.write(f"build_number={number}\n")
+
+          print(f"Building version {version} ({number})")
+          PY
+
+      - name: Generate export options
         working-directory: mobile
         run: |
-          flutter build ipa --release \
-            --build-name=${{ github.event.inputs.build_name }} \
-            --build-number=${{ steps.versioning.outputs.build_number }} \
-            --export-options-plist=ios/ExportOptions.plist
+          python3 - <<'PY'
+          import os
+          import plistlib
 
-      - name: Upload to TestFlight (App Store Connect)
+          options = {
+              "method": "app-store-connect",
+              "teamID": os.environ["TEAM_ID"],
+              "signingStyle": "manual",
+              "signingCertificate": "Apple Distribution",
+              "provisioningProfiles": {
+                  os.environ["BUNDLE_ID"]:
+                      os.environ["PROFILE_NAME"]
+              },
+              "stripSwiftSymbols": True,
+              "uploadSymbols": True,
+              "manageAppVersionAndBuildNumber": False
+          }
+
+          with open("ios/ExportOptions.plist", "wb") as f:
+              plistlib.dump(options, f)
+          PY
+
+      - name: Build signed iOS IPA
+        working-directory: mobile
         env:
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          BUILD_NAME: ${{ steps.versioning.outputs.build_name }}
+          BUILD_NUMBER: ${{ steps.versioning.outputs.build_number }}
+        shell: bash
         run: |
-          if [ -z "$APP_STORE_CONNECT_KEY_ID" ] || [ -z "$APP_STORE_CONNECT_ISSUER_ID" ] || [ -z "$APP_STORE_CONNECT_KEY_BASE64" ]; then
-            echo "::error::One or more App Store Connect API secrets (KEY_ID, ISSUER_ID, KEY_BASE64) are missing!"
+          set -euo pipefail
+
+          flutter build ipa --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist=ios/ExportOptions.plist \
+            2>&1 | tee "$RUNNER_TEMP/ios-build.log"
+
+      - name: Verify IPA
+        id: ipa
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          IPA=$(find mobile/build/ios/ipa \
+            -name "*.ipa" -type f | head -n 1)
+
+          if [ -z "$IPA" ]; then
+            echo "::error::No IPA was produced"
             exit 1
           fi
 
-          KEY_ID=$(echo "$APP_STORE_CONNECT_KEY_ID" | tr -d '[:space:]')
-          ISSUER_ID=$(echo "$APP_STORE_CONNECT_ISSUER_ID" | tr -d '[:space:]')
+          unzip -tq "$IPA"
+          ls -lh "$IPA"
 
-          mkdir -p ~/.appstoreconnect/private_keys
-          python3 -c "import os, base64; open(os.path.expanduser('~/.appstoreconnect/private_keys/AuthKey_' + os.environ['APP_STORE_CONNECT_KEY_ID'].strip() + '.p8'), 'wb').write(base64.b64decode(os.environ['APP_STORE_CONNECT_KEY_BASE64'].strip()))"
+          echo "path=$IPA" >> "$GITHUB_OUTPUT"
 
-          xcrun altool --upload-app \
-            -f mobile/build/ios/ipa/*.ipa \
-            -t ios \
-            --apiKey "$KEY_ID" \
-            --apiIssuer "$ISSUER_ID"
-
-      - name: Upload IPA Artifact (for backup)
+      - name: Back up signed IPA
         uses: actions/upload-artifact@v4
         with:
           name: Rollercoaster-Release-IPA
-          path: mobile/build/ios/ipa/*.ipa
+          path: ${{ steps.ipa.outputs.path }}
+          if-no-files-found: error
           retention-days: 14
+
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload }}
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          IPA_PATH: ${{ steps.ipa.outputs.path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+
+          python3 - <<'PY'
+          import os
+          import base64
+          from pathlib import Path
+
+          key_id = os.environ["KEY_ID"].strip()
+
+          destination = (
+              Path.home() /
+              ".appstoreconnect/private_keys" /
+              f"AuthKey_{key_id}.p8"
+          )
+
+          decoded = base64.b64decode(
+              "".join(os.environ["KEY_BASE64"].split()),
+              validate=True
+          )
+
+          if b"BEGIN PRIVATE KEY" not in decoded:
+              raise SystemExit("Invalid App Store Connect key")
+
+          destination.write_bytes(decoded)
+          destination.chmod(0o600)
+          PY
+
+          KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '[:space:]')
+          ISSUER_ID=$(printf '%s' "$ISSUER_ID" | tr -d '[:space:]')
+
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_PATH" \
+            --apiKey "$KEY_ID" \
+            --apiIssuer "$ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/testflight-upload.log"
+
+      - name: Preserve deployment diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rollercoaster-Deployment-Logs
+          path: |
+            ${{ runner.temp }}/ios-build.log
+            ${{ runner.temp }}/testflight-upload.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Clean up API credentials
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"

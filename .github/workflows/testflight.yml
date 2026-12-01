@@ -56,6 +56,11 @@ jobs:
           cp mobile/ios/Rollercoaster_AppStore_Profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/Rollercoaster_AppStore_Profile.mobileprovision
           echo "Provisioning profile installed successfully."
 
+      - name: Verify Signing Identity & Profile
+        run: |
+          security find-identity -v -p codesigning
+          ls -la ~/Library/MobileDevice/Provisioning\ Profiles/
+
       - name: Calculate Build Number
         id: versioning
         run: |
@@ -84,14 +89,17 @@ jobs:
             exit 1
           fi
 
+          KEY_ID=$(echo "$APP_STORE_CONNECT_KEY_ID" | tr -d '[:space:]')
+          ISSUER_ID=$(echo "$APP_STORE_CONNECT_ISSUER_ID" | tr -d '[:space:]')
+
           mkdir -p ~/.appstoreconnect/private_keys
-          python3 -c "import os, base64; open(os.path.expanduser('~/.appstoreconnect/private_keys/AuthKey_' + os.environ['APP_STORE_CONNECT_KEY_ID'] + '.p8'), 'wb').write(base64.b64decode(os.environ['APP_STORE_CONNECT_KEY_BASE64'].strip()))"
+          python3 -c "import os, base64; open(os.path.expanduser('~/.appstoreconnect/private_keys/AuthKey_' + os.environ['APP_STORE_CONNECT_KEY_ID'].strip() + '.p8'), 'wb').write(base64.b64decode(os.environ['APP_STORE_CONNECT_KEY_BASE64'].strip()))"
 
           xcrun altool --upload-app \
             -f mobile/build/ios/ipa/*.ipa \
             -t ios \
-            --apiKey "$APP_STORE_CONNECT_KEY_ID" \
-            --apiIssuer "$APP_STORE_CONNECT_KEY_ISSUER_ID"
+            --apiKey "$KEY_ID" \
+            --apiIssuer "$ISSUER_ID"
 
       - name: Upload IPA Artifact (for backup)
         uses: actions/upload-artifact@v4

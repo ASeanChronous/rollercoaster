@@ -1,281 +1,311 @@
-# PRD: Outage Aggregator (working name: "Rollercoaster")
+# PRD: Rollercoaster
 
 | | |
 |---|---|
-| **Status** | Draft v0.1 |
+| **Status** | Draft v0.4 |
 | **Owner** | Sean (Traders Edge Group) |
-| **Last updated** | 2026-11-14 (v0.3: free-source licensing reviewed) |
-| **Type** | Consumer web app (responsive), with mobile apps later |
+| **Last updated** | 2026-12-01 (v0.4: rewritten against the app as built) |
+| **Product** | Web app (Next.js) and iOS app (Flutter, in TestFlight). Android, macOS, Windows, Linux and web targets are scaffolded in the Flutter project but not released. |
 
 ---
 
+## 0. What changed in v0.4
+
+- **Rewritten against the code.** v0.1–v0.3 described a plan. This version describes what exists in the repository today, marks each feature as built, partial or not started (§6), and lists what stands between the app and a public launch (§8).
+- **The iOS app exists.** A Flutter app with five tabs (Overview, Watchlist, Outage Map, Quick Report, Settings) was added, and its TestFlight pipeline first succeeded on 2026-12-01. It added features the web app doesn't have: the "Is It Me or Them?" diagnoser, a bill credit claimer, multi-location watchlists, a weather layer on the map, and an offline emergency guide.
+- **Decisions made since v0.3** (§13): the name is **Rollercoaster** (final); there is **no budget yet for licensed data**; and the public launch **waits for real data** rather than going out as a labeled demo.
+- **Data reality.** No free, commercially usable feed covers internet or mobile providers. Their status depends on our own users' reports until licensed data is affordable (§5).
+
 ## 1. Summary
 
-Rollercoaster is a single place to answer "Is it just me, or is it down?" for internet, mobile, streaming, gaming, banking, and power services in the United States. It pulls outage signals from several third-party outage trackers, official provider status pages, and its own users, then normalizes them into one consistent status model, map, and alert system.
-
-Today a user checking an outage has to bounce between SpectrumOutage.org, OutageNow, FiberFinder, GeoBlackout USA, and Downdetector. Each covers different providers, uses different status language, and has different geographic precision. Rollercoaster merges them, shows where the sources agree or disagree, and notifies users about outages that affect *their* address and *their* providers.
+Rollercoaster answers "Is it just me, or is it down?" for internet, mobile, TV, streaming, gaming, banking, cloud, social and power services in the United States. It combines its own users' outage reports with official provider status pages and, once licensed, third-party outage trackers, into one status per service: **No problems**, **Possible problems** or **Problems**. That status is worked out nationally, per state, and within 15 miles of a ZIP code. Around the status it adds what other trackers don't: a diagnosis of whether the problem is you, your provider or the service; help claiming a bill credit; severe-weather context; and tools that still work when your connection doesn't.
 
 ## 2. Problem
 
-- **Fragmented signal.** No single tracker covers every provider and region well. Users have to check several.
-- **Inconsistent language.** "Possible problems," "partial outage," and "12 reports in the last hour" mean different things on different sites.
+- **Fragmented signal.** No single tracker covers every provider and region. Users check Downdetector, OutageNow, GeoBlackout, FiberFinder and provider sites one by one.
+- **Inconsistent language.** "Possible problems," "partial outage" and "12 reports in the last hour" mean different things on different sites.
 - **Low precision.** Most trackers work at city or state level. Users care about their street.
-- **Reactive only.** Users find out about outages by noticing them. Few tools push personalized alerts.
-- **No next step.** When something is down, users want an ETA, a workaround (hotspot, backup ISP), and a way to request a bill credit. Most trackers stop at "it's down."
+- **Reactive only.** People find out about outages by noticing them. Few tools send personalized alerts.
+- **No next step.** When something is down, users want to know whose fault it is, when it'll be fixed, what to do meanwhile, and how to get money back. Most trackers stop at "it's down."
 
 ## 3. Goals and non-goals
 
 ### Goals
-1. One normalized status for every tracked service, at national, state, ZIP, and address level.
-2. Detect outages fast: within 5 minutes of a meaningful spike in any source.
-3. Personalized push, SMS, and email alerts for a user's saved locations and providers.
-4. Let users report outages in under 10 seconds, and use those reports as a first-class signal.
-5. Help users act during an outage: troubleshooting, ETAs, backup options, credit requests.
+1. One normalized, explainable status for every tracked service, nationally, per state and near a ZIP.
+2. Detect outages within 5 minutes of a meaningful spike in any source.
+3. Alert users about outages affecting their saved locations and providers, and again when service returns.
+4. Let users report an outage in under 10 seconds, and treat those reports as a first-class signal.
+5. Help users act: diagnose the cause, see an ETA, find a workaround, and claim a credit.
 
 ### Non-goals (v1)
-- Running our own network probes or hardware (we may revisit in v3, see §9).
 - Coverage outside the US.
-- Enterprise or NOC-grade SLA monitoring. That is a possible paid tier later, not v1.
-- Fixing outages or acting on a user's behalf with their provider.
+- Enterprise or NOC-grade SLA monitoring (a possible business tier later).
+- Acting on a user's behalf with their provider. The credit claimer drafts a letter; the user sends it.
+- Running our own network hardware. Lightweight server-side checks of major apps and websites are in scope as a P1 data source (§5.3).
 
 ## 4. Target users
 
 | Persona | Need | Key features |
 |---|---|---|
-| **Home user** ("Is my Spectrum down?") | Quick confirmation and an ETA | GPS/ZIP lookup, status badge, troubleshooting, ETA |
-| **Remote worker** | Know before a meeting, and have a fallback | Address alerts, backup-ISP suggestions, uptime history |
-| **Gamer / streamer** | Is it my ISP or the platform? | Category filters, platform pages, "ISP vs. service" view |
-| **Small business owner** | Card readers, VoIP, and POS depend on internet | Multi-location watchlists, SMS alerts, outage history for credit claims |
-| **Shopper comparing ISPs** | Which provider is most reliable here? | Reliability scores by ZIP, availability (FiberFinder-style) |
-| **Local journalist / civic user** | What's down in my region right now? | State and region dashboards, embeddable widgets, public API |
+| **Home user** ("Is my Spectrum down?") | Quick confirmation and an ETA | ZIP lookup, status badge, troubleshooting, official updates |
+| **Remote worker** | Know before a meeting, and have a fallback | Alerts, "Is It Me or Them?", hotspot guidance |
+| **Gamer / streamer** | Is it my internet or the platform? | Diagnoser, platform pages, category filters |
+| **Small business owner** | Card readers, VoIP and POS depend on internet | Multi-location watchlist, alerts, credit claimer |
+| **Household manager** | Parents' house, kids' dorm, vacation home | Watchlist with one-tap switching |
+| **Shopper comparing providers** | Which provider is most reliable here? | Reliability scores by ZIP (not built) |
+| **Local journalist** | What's down in my region right now? | State dashboards, map; widgets and API later |
 
 ## 5. Data sources
 
-### 5.1 Sources named in the request
+### 5.1 What feeds the status today
 
-| Source | What it contributes | Notes |
+| Source | State | Notes |
 |---|---|---|
-| **Downdetector** | Crowd-report volume and baselines across thousands of services; three-level status | Owned by Ookla. Has an enterprise data/API product. Needs a commercial license. Scraping is against its terms. |
-| **SpectrumOutage.org** | Spectrum-specific outage reports and areas | Unofficial third-party site. Check its terms and contact the owner about a data agreement. |
-| **OutageNow** | Address-level reports, live map, reporting curves, coverage of 322 networks | Ask about a partner feed. |
-| **FiberFinder.ai** | Provider overview, outage counts, regional reports, category filters; ISP availability by address | Availability data also powers the "backup ISP" feature. |
-| **GeoBlackout** ([geoblackout.com/us](https://geoblackout.com/us)) | Crowdsourced **internet and power** outage map with street-level precision, refreshed every minute; red-dot map, ZIP search, state-by-state status, troubleshooting | Founded 2024; covers ~20 countries (US first for us). Sells **GeoBlackout Pro** to telecom operators, which is the natural route to a data license. Its power data also feeds the power overlay (§6.3). |
+| **Rollercoaster user reports** | **Live** (web and iOS) | The only signal for internet and mobile providers today. Rate-limited, first-time reporters down-weighted, bursts from one network block discounted. |
+| **Official status pages** (Discord, GitHub, Cloudflare, Fortnite/Epic, Zoom) | **Live** | Atlassian Statuspage format. Provider severity is followed: minor → Possible problems, major → Problems. None of the major internet or mobile providers publish an equivalent public feed. |
+| **National Weather Service alerts** | **Live** (context only) | Public domain. Warnings likely to cause outages (tornado, hurricane, ice storm, high wind, flood, extreme heat, wildfire) appear on state and ZIP pages and on the iOS map. They never change a status on their own. |
+| **Demo simulator** | On when `DEMO_MODE=true` | Generates realistic reports and incidents and plays the five aggregators below. Every page shows a "simulated" banner while it's on. |
 
-> **Legal gate (blocking).** None of these sources should be scraped without written permission. Every source needs a license, a partner agreement, or an approved public API before launch. Each source integration lives behind its own adapter and a feature flag so we can turn it off quickly if terms change. Display attribution ("Data from Downdetector, OutageNow, …") wherever the terms require it.
+### 5.2 Licensed aggregators (adapters built, waiting on agreements)
 
-### 5.2 Additional sources (recommended)
-
-These reduce dependence on licensed third-party aggregators and improve accuracy:
-
-- **Official provider status pages and social accounts:** Comcast/Xfinity, Spectrum, AT&T, Verizon, T-Mobile, Cox, and others. Many expose RSS, JSON, or Statuspage APIs.
-- **Platform status pages:** AWS, Azure, GCP, Cloudflare, PlayStation Network, Xbox Live, Steam, Netflix, and major banks.
-- **Internet measurement:** Cloudflare Radar, IODA from Georgia Tech, and RIPE Atlas. **Licensing caveat (checked 2026-11-14):** Radar API data is CC BY-NC 4.0 (non-commercial only), so it can't be used on an ad- or affiliate-supported site without Cloudflare's permission. IODA publishes no commercial terms ("All Rights Reserved"), and in practice its US events are mostly small hosting networks and short telescope blips rather than consumer ISP outages. Neither is integrated; revisit if permission is granted.
-- **Power:** utility outage feeds and PowerOutage.us (licensed). Power outages often cause the internet outages users are seeing.
-- **Weather and emergencies:** NWS alerts (US government, public domain; integrated as context on state and service pages) and FEMA/IPAWS, to explain *why* an area is down.
-- **FCC:** the Disaster Information Reporting System (DIRS), when activated, and the Broadband Data Collection for coverage.
-- **Our own users:** crowd reports from Rollercoaster (§6.7).
-
-## 6. Features
-
-Priority key: **P0** = MVP launch, **P1** = fast follow (≤ 3 months after launch), **P2** = later.
-
-### 6.1 Unified status model (P0)
-The core of the product. Every service in every geography gets one normalized status:
-
-| Status | Label | Default trigger |
+| Source | Contributes | Route to a license |
 |---|---|---|
-| 🟢 | **No problems** | Report volume within the normal range and no official incident |
-| 🟡 | **Possible problems** | Volume ≥ 2× the baseline for that hour and weekday, **or** one source flags an issue |
-| 🔴 | **Problems** | Volume ≥ 5× the baseline, **or** two or more independent sources agree, **or** the provider has confirmed a major outage (a provider-confirmed minor issue is 🟡) |
+| **Downdetector** (Ookla) | Report volume and baselines for thousands of services | Enterprise data product; paid |
+| **GeoBlackout** ([geoblackout.com/us](https://geoblackout.com/us)) | Street-level crowdsourced internet **and power** outages, refreshed every minute | GeoBlackout Pro, sold to telecom operators |
+| **OutageNow** | Address-level reports and maps for 322 networks | Ask about a partner feed |
+| **FiberFinder.ai** | Provider overview and regional reports; availability by address | Availability data would also power backup-ISP suggestions |
+| **SpectrumOutage.org** | Spectrum-specific outage reports | Small unofficial site; contact the owner |
 
-- The baseline is computed per service, geography, hour-of-week, and source, so normal evening traffic doesn't trigger alerts.
-- Each status shows a **confidence score** and the **sources behind it** ("3 of 4 sources report issues; Spectrum confirmed at 2:14 PM").
-- When sources disagree, the page says so instead of hiding it.
-- The thresholds above are starting points to tune against historical data before launch.
+Each adapter is off until a feed URL and key are configured. None of these sites offer a public API, and scraping them is against their terms, so it's ruled out.
 
-### 6.2 Service-specific pages (P0)
-One page per provider or platform (for example `/status/spectrum`), with:
-- The current status badge and a plain-language summary
-- A **real-time report curve** (last 24 hours, with the baseline band shaded)
-- A breakdown of reported problem types (no internet, slow, TV, phone, login, and so on)
-- The most-affected cities, ZIPs, and states
-- Official provider statements, and an ETA when the provider gives one
-- Outage history and an uptime percentage (7, 30, and 90 days)
-- Troubleshooting steps specific to that service
-- A "Report a problem" button
+### 5.3 Checked and ruled out, or not yet built
 
-### 6.3 Live outage map (P0)
-- National map with **red dots** for reported outages, clustered at low zoom and showing individual dots at high zoom.
-- Heatmap layer for report density.
-- Filter by provider, category, status, and time window (1 hour, 6 hours, 24 hours).
-- A **state-by-state** choropleth view that drills down to county, then ZIP.
-- Optional overlay layers: power outages, severe weather alerts.
-- Dots and heat are aggregated (§8). We never show a pin at a user's exact home.
+- **Cloudflare Radar.** API data is CC BY-NC 4.0 (non-commercial). It can't be used on an ad- or affiliate-supported site without Cloudflare's permission. *Action: ask Cloudflare.*
+- **IODA (Georgia Tech).** No published commercial terms. In two weeks of US data, its events were mostly small hosting networks and short telescope blips, not consumer providers. *Action: ask Georgia Tech; low priority.*
+- **Server-side app and website checks (P1, recommended).** Rollercoaster's own scheduled checks that Netflix, banks, game services and similar sites respond. This is our own data with no licensing question. It covers apps and platforms, not home internet providers.
+- **Power utilities.** Individual utility outage maps vary and most forbid automated use. PowerOutage.us is licensed. GeoBlackout Pro covers power if licensed.
+- **FCC DIRS** (activated during disasters) and **FEMA/IPAWS**: free, worth adding for disaster context (P2).
 
-### 6.4 Location: GPS, ZIP, address, and state (P0)
-- **GPS detection**, used only after the user opts in, with ZIP entry as the fallback.
-- **ZIP code search** and **address search** (geocoded) for address-level precision.
-- **State selector** that opens a state dashboard: top affected providers, active outages, and trends.
-- Users can save multiple locations (home, office, parents' house).
+**Consequence:** until licensed data is affordable, internet and mobile provider status depends on enough Rollercoaster users reporting in each area. Growth strategy (search traffic to service pages, the diagnoser and credit claimer as reasons to visit) is therefore also data strategy.
 
-### 6.5 Provider and category overview (P0)
-- A home dashboard with **live outage counts by provider**, sorted by current severity.
-- **Category filters:** Internet/ISP, Mobile, TV/Cable, Streaming, Gaming, Banking & Payments, Cloud & Dev, Social, Power.
-- **Region reports:** "Top outages in Texas right now," "Northeast summary."
-- **Coverage:** at least 322 networks at launch (matching OutageNow), growing to over 1,000 services including platforms.
+## 6. Features: specification and current state
 
-### 6.6 Notifications and alerts (P0 core, P1 advanced)
-The app's main reason for repeat visits.
-- **P0:** Users follow providers and locations. They get an alert when status turns 🟡 or 🔴 near a saved location, and again when it returns to 🟢. Channels: web push and email.
-- **P1:** SMS and native mobile push. Quiet hours. Choice of severity threshold. A daily digest option.
-- **P1:** "Resolved" alerts with the outage duration, ready to use in a credit request (§6.10).
-- Alerts are rate-limited and deduplicated. One incident produces one alert thread, not a stream of messages.
+Status key: ✅ built · 🟡 partial or has a known gap · ⬜ not started. Priority: **P0** = needed for public launch, **P1** = within 3 months of launch, **P2** = later.
 
-### 6.7 Crowd-sourced reporting (P0)
-- One-tap "I'm having problems" with an optional problem type and a short comment.
-- Reports are tied to an approximate location (GPS or ZIP) and a provider. We auto-suggest the user's ISP from their IP address, and they confirm it.
-- **Anti-abuse:** rate limits per device and IP, bot detection, anomaly checks (for example, sudden reports from one network block), and lower weight for unverified first-time reporters.
-- Comment feed per outage, with moderation and profanity filtering.
-- "Me too" confirmation on existing reports. This adds signal without creating duplicates.
+### 6.0 At a glance
 
-### 6.8 Troubleshooting assistant (P0 static, P1 guided)
-- **P0:** Static, provider-specific checklists: restart modem/router, check for lights, run a speed test, check the provider's app.
-- **P1:** Guided flow that branches on "is the outage confirmed in your area?" If yes: "It's not you. Here's the ETA." If no: "Try these steps." Can include a built-in speed test.
+| Feature | Pri | Web | iOS |
+|---|---|---|---|
+| Unified status with confidence and sources (§6.1) | P0 | ✅ | ✅ shows server status |
+| Service pages: curve, problem types, top places, history, troubleshooting (§6.2) | P0 | ✅ | ✅ |
+| Outage map: red dots, state layer, filters (§6.3) | P0 | ✅ | ✅ plus zoom detail and weather overlay |
+| Location: ZIP, state, GPS (§6.4) | P0 | ✅ | 🟡 ZIP and state only, no GPS |
+| Overview by provider with category filters (§6.5) | P0 | ✅ | ✅ |
+| Alerts (§6.6) | P0 | 🟡 email logged not sent; browser alerts only while a tab is open | ⬜ no push notifications |
+| Crowd reporting with anti-abuse (§6.7) | P0 | ✅ | 🟡 offline submissions falsely shown as sent |
+| Troubleshooting (§6.8) | P0 | ✅ | ✅ |
+| "Is It Me or Them?" diagnoser (§6.9) | P1 | 🟡 "probably not you" message only | ✅ |
+| Bill credit claimer (§6.10) | P1 | ⬜ | 🟡 uses sample outages, not real history |
+| Multi-location watchlist (§6.11) | P1 | ⬜ | ✅ stored on device only |
+| Severe weather context (§6.12) | P1 | ✅ state and ZIP pages | ✅ banner and map overlay |
+| Offline and low-data mode (§6.13) | P1 | ⬜ | 🟡 cached data and emergency guide; see §8 |
+| Backup connectivity suggestions (§6.14) | P1 | ⬜ | 🟡 hotspot advice only |
+| Accessibility (§6.15) | P0 | ✅ | not yet audited |
+| Reliability scores, widgets, public API, predictive alerts (§6.16) | P2 | ⬜ | ⬜ |
 
-### 6.9 "Is it my ISP or the service?" diagnosis (P1)
-When a user reports a gaming or streaming problem, we cross-check the ISP status for their area against the platform's status and tell them where the problem most likely is. This handles the most common confusion users have.
+### 6.1 Unified status model (P0) ✅
 
-### 6.10 Outage credit helper (P1)
-Uses alert history to generate a dated outage log, plus provider-specific instructions or a template for requesting a bill credit.
+| Status | Label | Trigger |
+|---|---|---|
+| 🟢 | **No problems** | Report volume within the normal range and no source flags an issue |
+| 🟡 | **Possible problems** | Reports ≥ 2× normal and statistically unlikely by chance (Poisson p < 10⁻⁴, at least 5 reports), **or** one other source flags an issue, **or** the provider confirms a minor issue |
+| 🔴 | **Problems** | Reports ≥ 5× normal (p < 10⁻⁷, at least 8), **or** two or more independent sources agree, **or** the provider confirms a major outage |
 
-### 6.11 Backup connectivity suggestions (P1)
-During a confirmed 🔴 outage, show alternatives available at the user's address (mobile hotspot, 5G home internet, other ISPs), using FiberFinder-style availability data. This is also a possible affiliate revenue source (§11).
+As built:
+- "Normal" is learned for each service, area and hour of the week from quiet periods, and learned once per 15-minute window so a slow-building outage isn't absorbed as normal.
+- A crowd spike packed into one small area can't turn a whole state red. A nationwide signal only marks a state or ZIP as Possible problems until local reports rise too, and doesn't color the state map.
+- Every status shows a confidence score, the sources behind it, and plain-language reasons.
+- Testing on simulated traffic: about 4 false "possible" blips per day across ~2,700 service-and-area combinations. **Thresholds must be re-tuned on real data before launch.**
 
-### 6.12 Reliability scores and ISP comparison (P2)
-Historical uptime, outage frequency, and mean time to restore for each provider in each ZIP. "Most reliable ISP in 78701." Useful for shoppers and good for SEO.
+### 6.2 Service pages (P0) ✅
+51 services across 9 categories. Each page shows the status and reasons, the provider's own update and ETA when given, a 24-hour report curve against the normal level (with a table view), problem-type breakdown, most-affected places, comments, 48-hour outage history, 24-hour uptime, troubleshooting steps and source attribution. The area can be switched between near me, my state and nationwide.
 
-### 6.13 Predictive and scheduled outages (P2)
-- Show scheduled maintenance windows when providers publish them.
-- Warn ahead of severe weather that outages are likely in the user's area.
+Gap: uptime covers 24 hours, not the 7/30/90 days in the original spec, because data isn't stored yet (§8).
 
-### 6.14 Embeddable widgets and public API (P2)
-- Status badges and mini-maps that local news sites and blogs can embed.
-- A rate-limited public API, with a paid tier for businesses (§11).
+### 6.3 Outage map (P0) ✅
+- **Web:** red dots sized by report count, grouped into ~7-mile cells and only shown with 5 or more reports; a state status layer; filters by service, category and time (1 h, 6 h, 24 h); state outlines that still render if map tiles fail.
+- **iOS:** the same data with detail that increases on zoom, heat halos, a tap-to-inspect panel for each cell, and a severe-weather overlay.
+- **Map tiles:** the web app reads a tile URL set at build time (default: OpenStreetMap, which forbids heavy traffic). The iOS app defaults to Esri Dark Gray and lets users enter a MapTiler, Mapbox or CARTO key. **Tile licensing for both apps must be confirmed before launch (§8).**
 
-### 6.15 Accessibility and offline-friendly design (P0)
-- WCAG 2.2 AA. Status is never shown by color alone: every badge has an icon and a label.
-- A lightweight page that loads on a phone with only a weak cellular signal. This matters because users often check outages over cellular when their home internet is down.
-- SMS alerts (P1) reach users who have no data at all.
+### 6.4 Location (P0) 🟡
+- **Web ✅:** "Use my location" (coordinates are matched to a ZIP and discarded), ZIP search and a state picker.
+- **iOS 🟡:** ZIP and state entry, plus quick-switch between watchlist locations. No GPS.
+- **Not built:** street-address search. Precision is the ZIP's 15-mile area.
+
+### 6.5 Overview by provider (P0) ✅
+Home screen with services sorted by severity, report counts, sparklines, "near me / nationwide" toggle, and category filters: Internet/ISP, Mobile, TV/Cable, Streaming, Gaming, Banking & Payments, Cloud & Dev, Social, Power. State dashboards list each state's top outages. Coverage is 51 services today, against a target of 322+ networks.
+
+### 6.6 Alerts (P0) 🟡
+- **Built (web):** subscribe by ZIP to any set of services, at "possible or worse" or "confirmed only". Each incident is one alert thread: opened, escalated and resolved (with duration). Delivered to the browser while a Rollercoaster tab is open, and to email.
+- **Gaps:** email is written to the server log, not sent. No background web push, no iOS push, no SMS. Subscriptions are lost on restart. The iOS watchlist isn't connected to alerts. The unsubscribe link in alert emails doesn't work without the subscription's secret token.
+
+### 6.7 Crowd reporting (P0) ✅ web · 🟡 iOS
+One-tap report with problem type, ZIP and optional comment. Anti-abuse: one report per device per service per 10 minutes, 12 per IP per hour, first-time reporters weighted 0.6, bursts from one network block weighted 0.1, profanity masked. The client IP is taken only from headers our own host sets, so it can't be faked to dodge limits.
+
+Gaps: no bot check (CAPTCHA/Turnstile), no "me too" button, no moderation queue. On iOS, a report sent while offline shows a success message although nothing was sent, and "Send via SMS" opens a blank message with no recipient (§8).
+
+### 6.8 Troubleshooting (P0) ✅
+Provider-type checklists (internet, mobile, apps, gaming, banking, power). When an outage is confirmed near the user, the web page leads with "It's probably not you."
+
+### 6.9 "Is It Me or Them?" diagnoser (P1) ✅ iOS
+Three checks in a few seconds: can the phone reach the internet (via Cloudflare's and Google's public endpoints), is the chosen service down, and is a local internet provider down? The verdict is "It's them", "It's your provider (name)" or "It's your connection", with a recommended action. **Next:** bring it to the web app; it's the strongest reason to choose Rollercoaster over a plain status page.
+
+### 6.10 Bill credit claimer (P1) 🟡 iOS
+Calculates a prorated credit (monthly bill ÷ 720 hours × outage hours, with at least one day's credit for long outages), suggests a courtesy-credit ask, and generates a claim letter to copy into the provider's chat. **Blocking gap:** the outages it offers are three hardcoded samples. It must use real outage history (stored per user location), or let the user enter the dates themselves.
+
+### 6.11 Multi-location watchlist (P1) ✅ iOS
+Saved places (home, office, family) with a label, icon and main provider; one-tap switching in the location bar. Stored on the device only. **Next:** link to alerts, and add to web.
+
+### 6.12 Severe weather context (P1) ✅
+NWS warnings on web state and ZIP pages, and as a banner and map overlay on iOS, with a plain explanation of how storms cause outages.
+
+### 6.13 Offline and low-data mode (P1) 🟡 iOS
+- **Built:** last successful status is cached and shown with an "Offline mode" label and time. An emergency guide works with no connection: texting carriers' outage short codes, hotspot steps and recovery tips.
+- **Gaps (§8):** when the server can't be reached, the app currently shows built-in sample data as live instead of the cache. Carrier short codes are unverified.
+
+### 6.14 Backup connectivity (P1) 🟡
+Hotspot guidance exists (iOS emergency guide, troubleshooting). Provider alternatives by address need availability data (FiberFinder or the FCC Broadband Map) and are the main affiliate revenue opportunity (§11).
+
+### 6.15 Accessibility (P0)
+Web: status is always icon + label + color, chart table views, dark mode, keyboard focus styles, 390 px mobile layout. iOS: dark theme only; VoiceOver and Dynamic Type not yet checked.
+
+### 6.16 Later (P2) ⬜
+Reliability scores and provider comparison by ZIP · embeddable widgets · public API and business tier · scheduled-maintenance and storm-ahead warnings · SMS alerts.
 
 ## 7. Key user flows
 
-1. **"Is it down?"** Land on the home page → GPS or ZIP detects location → see status for the user's likely ISP and the top outages nearby → tap through to the service page → confirm → report or follow.
-2. **Set up alerts.** Create an account (email or OAuth) → add a location → choose providers → choose channels → done in under 60 seconds.
-3. **Report.** Tap "Report" → confirm provider and location → pick a problem type (optional) → submit → see "You and 214 others nearby are reporting problems."
-4. **Outage resolved.** Get a resolution alert with the duration → optionally open the credit helper.
+1. **"Is it down?"** Open the app → location from GPS, ZIP or watchlist → status for nearby services → service page → report, or get alerts.
+2. **"Is it me?"** Diagnoser → verdict in a few seconds → recommended action (wait, switch to hotspot, or restart equipment).
+3. **Report.** Quick Report → service, problem, ZIP → submit → "You and N others nearby reported this."
+4. **Get alerts.** Choose ZIP and services → choose email and/or browser → alerted on start, escalation and fix.
+5. **Get money back.** After a confirmed outage → credit claimer → prorated amount and letter → paste into provider chat.
 
-## 8. Privacy, trust, and compliance
+## 8. Launch blockers
 
-- **Location minimization.** Store the reported location rounded to a grid cell or ZIP. Raw GPS is used only in the moment and is not retained. Saved addresses are encrypted at rest.
-- **k-anonymity on the map.** Only show an aggregated dot or cell once it contains at least N reports (N = 5 to start).
-- Comply with **CCPA/CPRA** and other state privacy laws. Provide a clear privacy policy, data export, and account deletion.
-- Follow **TCPA** rules for SMS: explicit opt-in, STOP handling, and quiet hours.
-- **Source attribution and licensing** per §5. Keep a record of which source contributed to each status.
-- Clear disclaimer: Rollercoaster is independent and not affiliated with any provider unless a partnership says otherwise.
+Ordered by severity. **A–E would mislead users or break trust if shipped as-is.**
 
-## 9. System architecture (high level)
+| # | Blocker | Where | Fix |
+|---|---|---|---|
+| A | **Fake outages shown as live.** If the server can't be reached, the iOS app shows built-in sample data (Spectrum and PlayStation Network down) as if live, never enters its offline mode, and caches the samples as the "last known" status. | iOS `api_service.dart`, `app_state.dart` | Let errors reach the app state so it shows the real cache labeled "offline", or a clear error. Remove sample data from release builds. |
+| B | **False "report sent".** A report submitted offline shows success with a made-up "12 nearby". | iOS report flow | Queue the report and send it when back online, or say it wasn't sent. |
+| C | **Credit letters for outages that didn't happen.** The claimer lists three hardcoded sample outages. | iOS credit service | Use real stored outage history, or manual entry of dates and times. |
+| D | **Unverified carrier short codes** in the emergency guide (e.g. 468311, 266278, 88288). | iOS emergency guide | Verify each against the carrier's own site, or remove. |
+| E | **SMS report has no recipient**; nothing on our side receives texts. | iOS report screen | Remove until an SMS number (e.g. Twilio) and inbound handler exist. |
+| F | **Data is lost on every restart or deploy** (reports, alerts, baselines). | Web server `Store` | Postgres (Fly Postgres, Neon or Supabase). |
+| G | **No real alerts delivery**: email logged only, no push. | Web + iOS | Email provider (Resend/Postmark) with confirm-your-email step; web push; iOS push (APNs). |
+| H | **Map tile licensing.** OSM's public server forbids heavy use; Esri's and CARTO's basemaps generally require an account or commercial terms; the iOS app sends the CARTO key in a way CARTO doesn't use. | Web + iOS | Pick one commercial provider with a key restricted to our domain and app; apply it to both. |
+| I | **No real internet-provider data** until enough users report, or licensed data is affordable. | Data | §5; launch with app/platform coverage strong and grow reports via search. |
+| J | **Production deploy unconfirmed.** iOS defaults to `rollercoaster-outages.fly.dev`; that deploy isn't verified, and the web app is still in demo mode. | Ops | Deploy, verify `/api/health`, set real-mode configuration. |
+| K | **Legal review**: privacy policy (and App Store privacy label), terms, provider-name use, the claim letter's wording. | Legal | Before public launch or App Store review. |
 
-```
- Sources ──► Ingestion adapters ──► Normalizer ──► Event stream ──► Detection engine ──► Status store
- (licensed feeds,   (one per source,    (service IDs,   (e.g. Kafka /     (baselines, spikes,   (current +
-  status pages,      flagged, retries)   geo → H3/ZIP,   Redis Streams)    source fusion,        history)
-  user reports)                          problem types)                    confidence)              │
-                                                                                                    ▼
-                                                     Notification service ◄── Status change events ─┤
-                                                     (push, email, SMS)                             │
-                                                                                                    ▼
-                                                                         API (REST + WebSocket/SSE) ──► Web / mobile apps
-```
+Housekeeping: the repository's default branch is the development branch `claude/upbeat-einstein-1cs7ak` (create `main`); the Flutter project description still reads "A new Flutter project"; there are no automated tests for the mobile app beyond a startup test.
 
-- **Geo indexing:** H3 hexagons plus a ZIP/county/state lookup, so any level of the map can be queried quickly.
-- **Real time:** WebSocket or SSE pushes status changes and map updates to open clients.
-- **Storage:** Postgres + PostGIS for entities and geography, a time-series store (TimescaleDB or ClickHouse) for report volume and curves, and Redis for hot status.
-- **Map:** Mapbox GL or MapLibre with vector tiles.
-- **Frontend:** Next.js (SSR/ISR so service and state pages rank well in search), mobile-first, PWA for push.
-- **Service registry:** a canonical list of services and providers, with aliases so the same company from different sources maps to one entry ("Charter" = "Spectrum").
-- **Resilience:** if one source goes down, the status still works from the rest. A stale source decays out of the confidence calculation.
+## 9. Privacy, trust and compliance
 
-## 10. Success metrics
+- **Location minimization:** GPS coordinates are matched to a ZIP and discarded; reports are stored with a ZIP and a ~7-mile cell; the map only shows cells with 5+ reports.
+- **Identifiers:** a random device ID (browser storage or app storage); IPs are hashed for rate limiting.
+- **Sources:** attribution wherever a source's data appears; no scraping; licensing recorded per source (§5).
+- **Truthfulness:** demo and sample data must always be labeled. Blockers A–C are trust failures, not just bugs.
+- **To do:** CCPA/CPRA privacy policy, account deletion and data export once accounts exist, App Store privacy label, TCPA rules if SMS alerts are added, and an independence disclaimer (already on web).
 
-| Metric | Target (6 months post-launch) |
-|---|---|
-| Detection latency (spike → 🟡/🔴) | p50 < 3 min, p95 < 5 min |
-| Precision of 🔴 status (later confirmed by provider or ≥ 2 sources) | ≥ 90% |
-| Alert-to-resolution accuracy (users who mark an alert "helpful") | ≥ 80% |
-| Monthly active users | 250k |
-| Users with ≥ 1 saved alert | 20% of MAU |
-| D30 retention of alert subscribers | ≥ 40% |
-| Crowd reports per day | 10k+ |
-| Page load (LCP) on 3G | < 2.5 s |
+## 10. Architecture
 
-## 11. Monetization options
+**As built:**
+- **Web/API:** Next.js 15 (TypeScript) on one always-on Fly.io machine. An in-process engine ticks every 60 seconds: polls sources, adds reports, recomputes national and per-state status, evaluates alerts, and pushes updates to browsers over server-sent events. Storage is in memory.
+- **iOS:** Flutter app calling the same REST API (`/api/services`, `/api/services/:slug`, `/api/reports`, `/api/map`, `/api/weather`, `/api/geo`); local storage for watchlist, cache and settings. GitHub Actions builds and uploads to TestFlight (manual trigger).
+- **Detection, sources, alerts:** pure detection module with 35 unit and engine tests; one adapter per source behind a flag.
 
-1. **Display ads** on high-traffic status pages. This is the industry norm; keep them away from the status badge.
-2. **Affiliate referrals** for backup connectivity and ISP switching (§6.11, §6.12).
-3. **Premium tier** (~$3–5/month): SMS alerts, unlimited locations, ad-free, full history export.
-4. **Business tier:** multi-location monitoring, a team alert channel (Slack/Teams/webhooks), and API access.
-5. **Data licensing** (P2), once our own crowd-report volume is large enough.
+**Target (unchanged in direction):** Postgres + PostGIS for entities and geography, a time-series store for report counts, a job queue for alerts, APNs and web push, and more than one server once state lives in the database.
+
+## 11. Monetization
+
+1. **Affiliate referrals** for backup connectivity and provider switching, the best fit with the "what do I do now?" moment (needs §6.14).
+2. **Display ads** on high-traffic service pages, away from the status badge.
+3. **Premium** (~$3–5/month): unlimited watchlist locations, SMS alerts, ad-free, full outage history for credit claims.
+4. **Business tier:** multi-site monitoring, team alerts (Slack/Teams/webhooks), API.
+5. **Data licensing** (later), once our own report volume is meaningful.
+
+Note: any of these makes the site commercial, which rules out non-commercial data such as Cloudflare Radar without permission.
 
 ## 12. Release plan
 
-| Phase | Scope |
-|---|---|
-| **0 – Foundations (weeks 0–4)** | Source licensing conversations, service registry, ingestion for official status pages and NWS weather alerts. Legal review. |
-| **1 – MVP (weeks 5–12)** | §6.1–6.8 P0 items, with at least 2 licensed aggregator feeds plus our own reports. Web only. Push and email alerts. |
-| **2 – Fast follow (months 4–6)** | SMS, native apps, ISP-vs-service diagnosis, credit helper, backup suggestions, guided troubleshooting, power and weather overlays. |
-| **3 – Scale (months 7–12)** | Reliability scores, widgets and public API, business tier, predictive alerts. |
+| Phase | Scope | State |
+|---|---|---|
+| **0 – Foundations** | PRD, service registry, detection engine, source adapters, simulator | ✅ Done |
+| **1 – MVP build** | Web P0 features; Fly.io deploy setup; official status pages; NWS weather | ✅ Done (deploy unverified) |
+| **1b – iOS** | Flutter app, diagnoser, watchlist, credit claimer, weather overlay, offline guide; TestFlight | ✅ In TestFlight |
+| **2 – Launch readiness** | Fix blockers A–E; database (F); email + push alerts (G); map tile license (H); server-side app checks (§5.3); production deploy (J); legal (K) | ⬜ Next |
+| **3 – Private beta** | Real mode on; invite users in 2–3 metro areas to seed reports; tune thresholds on real data | ⬜ |
+| **4 – Public launch** | Web + App Store; search-optimized service and state pages; diagnoser on web | ⬜ |
+| **5 – Grow** | Licensed data when affordable; backup-ISP affiliate; reliability scores; widgets/API; Android | ⬜ |
 
-## 13. Risks and mitigations
+## 13. Decisions log
+
+| Date | Decision |
+|---|---|
+| 2026-10-12 | Scraping the named sites is ruled out; each needs a license or agreement. |
+| 2026-11-14 | Wait for real data before public launch (no public demo). |
+| 2026-11-14 | No budget yet for licensed data. |
+| 2026-11-14 | "Rollercoaster" is the final name. |
+| 2026-11-14 | Cloudflare Radar and IODA not integrated (licensing, data fit). |
+| 2026-11 | Flutter for mobile; iOS first via TestFlight. |
+
+## 14. Success metrics
+
+| Metric | Target (6 months after public launch) |
+|---|---|
+| Detection latency (spike → 🟡/🔴) | p50 < 3 min, p95 < 5 min |
+| Precision of 🔴 (later confirmed by the provider or 2+ sources) | ≥ 90% |
+| Diagnoser verdicts users mark "right" | ≥ 80% |
+| Monthly active users | 250k |
+| Users with an alert or watchlist location | 20% of MAU |
+| D30 retention of alert subscribers | ≥ 40% |
+| Crowd reports per day | 10k+ |
+| Metro areas with enough reports for provider status (≥ 1 report/hour baseline for top 3 ISPs) | 25 |
+| Page load (LCP) on 3G | < 2.5 s |
+
+## 15. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Source owners refuse to license data or change their terms | Treat licensed aggregators as one input among several. Invest early in official status pages, NWS context and our own crowd reports. Measurement data (Radar/IODA) only with permission. |
-| False alarms damage trust | Baselines, multi-source fusion, confidence scores, and visible "why" explanations. Tune with backtesting. |
-| Brigading or fake reports | Rate limits, device reputation, anomaly detection, and reweighting. Never let crowd reports alone trigger 🔴 for a whole state. |
-| Trademark issues from using provider names and logos | Use names in a factual, descriptive way. Get a legal review of logo use and the "Spectrum outage" SEO pages. |
-| Traffic spikes during major outages (exactly when we're needed) | CDN-cached status pages, a static fallback page, and load-tested autoscaling sized for 50× normal traffic. |
-| Location privacy | Minimization, k-anonymity, and encryption (§8). |
+| Not enough reports to detect provider outages | Search-optimized pages, diagnoser and credit claimer as reasons to visit, metro-by-metro beta, licensed data later |
+| Trust damage from false or fake data | Fix blockers A–E; always label demo/sample data; confidence scores and visible reasons; tune on real data |
+| Source owners refuse or change terms | Adapters behind flags; own reports, official pages and own app checks as the base |
+| Brigading or fake reports | Rate limits, reputation weighting, burst detection; add bot check |
+| Trademark complaints over provider names | Factual, descriptive use; no logos; legal review |
+| Traffic spikes during big outages | Cached pages; move state to a database so more than one server can run |
+| App Store rejection | Privacy label, no misleading data, working links and features only |
 
-## 14. Open questions
+## 16. Open questions
 
-1. Does GeoBlackout Pro include a data feed or API we can license, and on what terms?
-2. Which source is the "322 networks" figure from? Do we want our launch catalog to match it exactly?
-3. Is power-outage coverage in scope for MVP, or only as a P1 overlay?
-4. Product name and brand. Is "Rollercoaster" final, or a codename?
-5. Is there a budget for licensing Downdetector enterprise data, or do we launch without it?
-6. Accounts: require sign-up for reporting, or allow anonymous reports with lower weight?
+1. Will GeoBlackout Pro or OutageNow offer a feed at a price that fits a pre-revenue product?
+2. Will Cloudflare grant Radar data for a commercial site?
+3. Which 2–3 metro areas for the private beta?
+4. Accounts: are anonymous reports enough, or is sign-in needed for watchlist sync and credit history?
+5. Android release timing.
 
 ---
 
-## Appendix A: Feature-to-request mapping
+## Appendix A: Original request → where it lives
 
-| Requested feature | PRD section |
-|---|---|
-| Live status updates, outage maps, service-specific pages | §6.1, §6.2, §6.3 |
-| "No problems / Possible problems / Problems" by report volume | §6.1 |
-| Address-level precision | §6.4 |
-| Real-time reporting curves | §6.2 |
-| Monitoring of 322 networks | §6.5 |
-| Live overview by provider, outage counts, region reports | §6.5 |
-| Category filters (banking, gaming, streaming) | §6.5 |
-| Red dots for reported outages | §6.3 |
-| ZIP code search | §6.4 |
-| Troubleshooting tips | §6.8 |
-| State-by-state status | §6.3, §6.4 |
-| GPS-based location detection, state selection | §6.4 |
-| Crowd-sourced reporting | §6.7 |
-| Notifications about outages | §6.6 |
-
-## Appendix B: Features added beyond the request
-
-Personalized multi-location alerts with resolution notices · confidence scores and source transparency · ISP-vs-service diagnosis · outage credit helper · backup connectivity suggestions · power and weather overlays · reliability scores and ISP comparison · scheduled maintenance and predictive warnings · embeddable widgets and public API · design for weak connections and SMS · privacy-preserving map aggregation · business multi-location tier.
+| Requested | Section | State |
+|---|---|---|
+| Live status, outage maps, service pages | §6.1–6.3 | ✅ |
+| "No problems / Possible problems / Problems" | §6.1 | ✅ |
+| Address-level precision | §6.4 | 🟡 ZIP-level (15 miles) |
+| Real-time reporting curves | §6.2 | ✅ |
+| Monitoring of 322 networks | §6.5 | 🟡 51 services |
+| Overview by provider, counts, region reports, category filters | §6.5 | ✅ |
+| Red dots, ZIP search, troubleshooting, state-by-state | §6.3–6.4, §6.8 | ✅ |
+| GPS, state selection, crowd reporting | §6.4, §6.7 | ✅ web; iOS has no GPS |
+| Notifications | §6.6 | 🟡 |

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+import '../models/service_model.dart';
 import '../models/watchlist_model.dart';
 import '../providers/app_state.dart';
+import '../constants/app_constants.dart';
 
 class WatchlistScreen extends StatefulWidget {
   const WatchlistScreen({super.key});
@@ -16,7 +18,10 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     final labelCtrl = TextEditingController(text: existing?.label ?? '');
     final zipCtrl = TextEditingController(text: existing?.zip ?? '');
     String selectedIcon = existing?.iconName ?? 'home';
-    String? selectedIsp = existing?.primaryIspSlug ?? 'spectrum';
+    // The dropdown only lists known providers, so fall back if the saved one isn't.
+    String? selectedIsp = AppConstants.internetProviders.containsKey(existing?.primaryIspSlug)
+        ? existing!.primaryIspSlug
+        : AppConstants.internetProviders.keys.first;
 
     showModalBottomSheet(
       context: context,
@@ -108,13 +113,9 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                         isExpanded: true,
                         dropdownColor: const Color(0xFF1E293B),
                         style: const TextStyle(color: Colors.white, fontSize: 14),
-                        items: const [
-                          DropdownMenuItem(value: 'spectrum', child: Text('Spectrum')),
-                          DropdownMenuItem(value: 'xfinity', child: Text('Xfinity (Comcast)')),
-                          DropdownMenuItem(value: 'att-internet', child: Text('AT&T Internet')),
-                          DropdownMenuItem(value: 'verizon', child: Text('Verizon Fios / 5G')),
-                          DropdownMenuItem(value: 't-mobile', child: Text('T-Mobile 5G Home')),
-                        ],
+                        items: AppConstants.internetProviders.entries
+                            .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                            .toList(),
                         onChanged: (v) => setModalState(() => selectedIsp = v),
                       ),
                     ),
@@ -247,7 +248,6 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
 
           ...locations.map((loc) {
             final isActive = currentActiveZip == loc.zip;
-            final isProblemArea = loc.zip == '75001'; // Spectrum Dallas cluster
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -257,9 +257,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                 border: Border.all(
                   color: isActive
                       ? const Color(0xFF38BDF8)
-                      : isProblemArea
-                          ? const Color(0xFFEF4444).withValues(alpha: 0.6)
-                          : const Color(0xFF334155),
+                      : const Color(0xFF334155),
                   width: isActive ? 2.0 : 1.0,
                 ),
               ),
@@ -345,42 +343,15 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                             Text('Primary Provider:', style: TextStyle(fontSize: 11, color: Colors.grey[400])),
                             const SizedBox(height: 2),
                             Text(
-                              loc.primaryIspSlug?.toUpperCase() ?? 'BROADBAND',
+                              AppConstants.internetProviders[loc.primaryIspSlug] ?? 'Not set',
                               style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13),
                             ),
                           ],
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: isProblemArea
-                                ? const Color(0x26EF4444)
-                                : const Color(0x2610B981),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: isProblemArea
-                                  ? const Color(0xFFEF4444)
-                                  : const Color(0xFF10B981),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isProblemArea ? Icons.error_outline : Icons.check_circle_outline,
-                                size: 14,
-                                color: isProblemArea ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                isProblemArea ? 'Disruptions Reported' : 'No Problems',
-                                style: TextStyle(
-                                  color: isProblemArea ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
+                        _LocationStatusBadge(
+                          key: ValueKey('${loc.id}|${loc.zip}|${loc.primaryIspSlug}'),
+                          slug: loc.primaryIspSlug,
+                          zip: loc.zip,
                         ),
                       ],
                     ),
@@ -425,6 +396,80 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
           const SizedBox(height: 80),
         ],
       ),
+    );
+  }
+}
+
+/// The real status of a location's provider near that location's ZIP.
+class _LocationStatusBadge extends StatefulWidget {
+  final String? slug;
+  final String zip;
+
+  const _LocationStatusBadge({super.key, required this.slug, required this.zip});
+
+  @override
+  State<_LocationStatusBadge> createState() => _LocationStatusBadgeState();
+}
+
+class _LocationStatusBadgeState extends State<_LocationStatusBadge> {
+  Future<StatusLevel?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<StatusLevel?> _load() async {
+    final slug = widget.slug;
+    if (slug == null || widget.zip.isEmpty) return null;
+    final api = context.read<AppState>().api;
+    final services = await api.getServices(category: 'isp', zip: widget.zip);
+    return services.where((s) => s.slug == slug).firstOrNull?.level;
+  }
+
+  Widget _pill(String text, Color color, IconData icon) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<StatusLevel?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF38BDF8)));
+        }
+        if (snap.hasError) {
+          return InkWell(
+            onTap: () => setState(() => _future = _load()),
+            child: _pill("Couldn't check · retry", const Color(0xFF94A3B8), Icons.cloud_off_rounded),
+          );
+        }
+        switch (snap.data) {
+          case StatusLevel.problems:
+            return _pill('Problems', const Color(0xFFEF4444), Icons.error_outline);
+          case StatusLevel.possible:
+            return _pill('Possible problems', const Color(0xFFF59E0B), Icons.warning_amber_rounded);
+          case StatusLevel.ok:
+            return _pill('No problems', const Color(0xFF10B981), Icons.check_circle_outline);
+          case null:
+            return _pill('No provider set', const Color(0xFF94A3B8), Icons.help_outline_rounded);
+        }
+      },
     );
   }
 }

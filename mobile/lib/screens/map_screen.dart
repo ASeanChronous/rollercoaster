@@ -6,6 +6,7 @@ import '../models/map_models.dart';
 import '../models/service_model.dart';
 import '../models/weather_alert_model.dart';
 import '../providers/app_state.dart';
+import '../services/api_service.dart';
 import '../constants/app_constants.dart';
 import 'service_detail_screen.dart';
 import 'report_screen.dart';
@@ -29,6 +30,7 @@ class _MapScreenState extends State<MapScreen> {
   List<StateOutageSummary> _states = [];
   List<WeatherAlert> _weatherAlerts = [];
   bool _isLoading = true;
+  String? _error;
 
   static const LatLng _usCenter = LatLng(39.8283, -98.5795);
 
@@ -39,14 +41,17 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _loadMapData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     final state = context.read<AppState>();
     try {
       final res = await state.api.getMapData(
         minutes: _selectedMinutes,
         category: _selectedCategory,
       );
-      final weather = await state.api.getWeatherAlerts();
+      final weather = await state.api.getWeatherAlerts(zip: state.zip, state: state.state);
       if (mounted) {
         setState(() {
           _cells = res.cells;
@@ -55,8 +60,16 @@ class _MapScreenState extends State<MapScreen> {
           _isLoading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } on ApiException catch (e) {
+      // An empty map would read as "no outages", so clear it and say why.
+      if (mounted) {
+        setState(() {
+          _cells = [];
+          _states = [];
+          _error = e.message;
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -897,6 +910,37 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ),
+
+          if (_error != null && !_isLoading)
+            Positioned(
+              top: 140,
+              left: 16,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B).withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.6)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.cloud_off_rounded, color: Color(0xFFEF4444), size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Map data unavailable: $_error Outages are not shown.',
+                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loadMapData,
+                      child: const Text('Retry', style: TextStyle(color: Color(0xFF38BDF8))),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // Loading overlay
           if (_isLoading)

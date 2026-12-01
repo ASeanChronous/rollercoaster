@@ -1,34 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../constants/app_constants.dart';
 import '../models/credit_claim_model.dart';
 import '../providers/app_state.dart';
+import '../services/api_service.dart';
 import '../services/credit_service.dart';
 
 class BillCreditScreen extends StatefulWidget {
-  final OutageIncidentRecord? initialIncident;
-
-  const BillCreditScreen({super.key, this.initialIncident});
+  const BillCreditScreen({super.key});
 
   @override
   State<BillCreditScreen> createState() => _BillCreditScreenState();
 }
 
 class _BillCreditScreenState extends State<BillCreditScreen> {
-  final CreditService _creditService = CreditService();
-  late List<OutageIncidentRecord> _incidents;
-  OutageIncidentRecord? _selectedIncident;
+  static const _manualId = '__manual__';
+  static const _panel = Color(0xFF1E293B);
+  static const _edge = Color(0xFF334155);
+  static const _accent = Color(0xFF38BDF8);
 
+  final CreditService _creditService = CreditService();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _accountController = TextEditingController();
+
+  List<OutageIncidentRecord> _recorded = [];
+  bool _loading = true;
+  String? _loadError;
+
+  /// The recorded incident picked, or [_manualId] for one the user enters.
+  String? _choice;
+  String _manualProvider = AppConstants.billedProviders.keys.first;
+  late DateTime _start;
+  late DateTime _end;
   double _monthlyBill = 85.0;
 
   @override
   void initState() {
     super.initState();
-    final state = context.read<AppState>();
-    _incidents = _creditService.getRecentIncidents(state.zip);
-    _selectedIncident = widget.initialIncident ?? (_incidents.isNotEmpty ? _incidents.first : null);
+    final now = DateTime.now();
+    _end = DateTime(now.year, now.month, now.day, now.hour);
+    _start = _end.subtract(const Duration(hours: 3));
+    _loadHistory();
   }
 
   @override
@@ -38,36 +52,90 @@ class _BillCreditScreenState extends State<BillCreditScreen> {
     super.dispose();
   }
 
-  void _copyToClipboard(String text) {
+  Future<void> _loadHistory() async {
+    final state = context.read<AppState>();
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final list = await state.api.getOutageHistory(zip: state.zip, state: state.state);
+      if (!mounted) return;
+      setState(() {
+        _recorded = list.where((i) => i.isResolved).toList();
+        _loading = false;
+        if (_recorded.isNotEmpty) {
+          _select(_recorded.first.id);
+        } else {
+          _choice = _manualId;
+        }
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = e.message;
+        _loading = false;
+        _choice = _manualId;
+      });
+    }
+  }
+
+  void _select(String id) {
+    _choice = id;
+    final rec = _recorded.where((r) => r.id == id).firstOrNull;
+    if (rec != null) {
+      // Start from Rollercoaster's record; the user can adjust to their own experience.
+      _start = rec.startedAt;
+      _end = rec.resolvedAt ?? DateTime.now();
+    }
+  }
+
+  OutageIncidentRecord? get _incident {
+    final zip = context.read<AppState>().zip ?? '';
+    if (_choice == _manualId) {
+      return OutageIncidentRecord(
+        id: 'manual',
+        serviceName: AppConstants.billedProviders[_manualProvider] ?? _manualProvider,
+        serviceSlug: _manualProvider,
+        zip: zip,
+        startedAt: _start,
+        resolvedAt: _end,
+      );
+    }
+    final rec = _recorded.where((r) => r.id == _choice).firstOrNull;
+    return rec?.copyWith(startedAt: _start, resolvedAt: _end, zip: zip);
+  }
+
+  Future<void> _pickTime({required bool isStart}) async {
+    final current = isStart ? _start : _end;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
+      lastDate: DateTime.now(),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(current));
+    if (time == null || !mounted) return;
+    final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    setState(() => isStart ? _start = picked : _end = picked);
+  }
+
+  void _copy(String text, String message) {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Row(
-          children: [
-            Icon(Icons.check_circle, color: Color(0xFF10B981), size: 18),
-            SizedBox(width: 10),
-            Text('Claim letter copied to clipboard! Ready to paste into chat.'),
-          ],
-        ),
-        backgroundColor: const Color(0xFF1E293B),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating, backgroundColor: _panel),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final incident = _selectedIncident;
-    final prorated = incident != null
-        ? _creditService.calculateProratedCredit(
-            monthlyBill: _monthlyBill,
-            durationMinutes: incident.durationMinutes,
-          )
+    final incident = _incident;
+    final timesValid = _end.isAfter(_start);
+    final prorated = incident != null && timesValid
+        ? _creditService.calculateProratedCredit(monthlyBill: _monthlyBill, durationMinutes: incident.durationMinutes)
         : 0.0;
-    final courtesy = _creditService.getSuggestedCourtesyCredit(_monthlyBill);
-
-    final generatedLetter = incident != null
+    final letter = incident != null && timesValid
         ? _creditService.generateClaimLetter(
             incident: incident,
             customerName: _nameController.text,
@@ -75,323 +143,232 @@ class _BillCreditScreenState extends State<BillCreditScreen> {
             monthlyBill: _monthlyBill,
           )
         : '';
-
-    final supportPhone = incident != null
-        ? CreditService.providerSupportPhones[incident.serviceSlug]
-        : null;
+    final fmt = DateFormat('EEE MMM d, h:mm a');
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
+        backgroundColor: _panel,
         elevation: 0,
-        title: const Text('ISP Bill Credit Claimer', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+        title: const Text('Bill Credit Request', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
       ),
-      body: SingleChildScrollView(
+      body: ListView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header Info Banner
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF065F46), Color(0xFF0F172A)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.monetization_on_rounded, color: Color(0xFF10B981), size: 28),
-                  ),
-                  const SizedBox(width: 14),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Claim Your Outage Credit',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Broadband providers rarely apply outage credits automatically. Use verified incident data to claim what you are owed.',
-                          style: TextStyle(fontSize: 12, color: Colors.white70),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Step 1: Select Outage Incident
-            const Text(
-              '1. Select Documented Outage Incident',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-            ),
+        children: [
+          const Text(
+            'Providers rarely credit outages automatically. Pick the outage, confirm the times, and copy a request to send through your provider\'s chat or account page.',
+            style: TextStyle(fontSize: 13, color: Colors.white70),
+          ),
+          const SizedBox(height: 20),
+          _heading('1. The outage'),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: CircularProgressIndicator(color: _accent)),
+            )
+          else ...[
+            if (_loadError != null)
+              _note('Couldn\'t load recorded outages: $_loadError Enter your outage below instead.', retry: _loadHistory)
+            else if (_recorded.isEmpty)
+              _note('Rollercoaster hasn\'t recorded a resolved outage for providers in your area recently. Enter yours below.'),
+            ..._recorded.map((r) => _option(
+                  id: r.id,
+                  title: r.serviceName,
+                  subtitle: '${r.areaLabel} · ${fmt.format(r.startedAt)} · ${r.formattedDuration}',
+                )),
+            _option(id: _manualId, title: 'My outage isn\'t listed', subtitle: 'Enter the provider and times yourself'),
+          ],
+          if (_choice == _manualId) ...[
             const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF334155)),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<OutageIncidentRecord>(
-                  value: _selectedIncident,
+            _box(
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _manualProvider,
                   isExpanded: true,
-                  dropdownColor: const Color(0xFF1E293B),
+                  dropdownColor: _panel,
                   style: const TextStyle(color: Colors.white, fontSize: 14),
-                  icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
-                  items: _incidents.map((inc) {
-                    return DropdownMenuItem(
-                      value: inc,
-                      child: Text(
-                        '${inc.serviceName} (${inc.formattedDuration} downtime · ZIP ${inc.zip})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) setState(() => _selectedIncident = val);
-                  },
+                  items: AppConstants.billedProviders.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _manualProvider = v ?? _manualProvider),
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-
-            // Step 2: Bill & Account Information
-            const Text(
-              '2. Your Plan Details',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: _timeButton('Started', fmt.format(_start), () => _pickTime(isStart: true))),
+              const SizedBox(width: 10),
+              Expanded(child: _timeButton('Ended', fmt.format(_end), () => _pickTime(isStart: false))),
+            ],
+          ),
+          if (!timesValid)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('The end time must be after the start time.', style: TextStyle(color: Color(0xFFEF4444), fontSize: 12)),
             ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF334155)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Approximate Monthly Bill:', style: TextStyle(color: Colors.grey, fontSize: 13)),
-                      Text(
-                        '\$${_monthlyBill.toInt()} / mo',
-                        style: const TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                    ],
-                  ),
-                  Slider(
-                    value: _monthlyBill,
-                    min: 30,
-                    max: 200,
-                    divisions: 34,
-                    activeColor: const Color(0xFF38BDF8),
-                    inactiveColor: const Color(0xFF0F172A),
-                    onChanged: (val) => setState(() => _monthlyBill = val),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _nameController,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          decoration: InputDecoration(
-                            labelText: 'Your Name (Optional)',
-                            labelStyle: const TextStyle(color: Colors.grey, fontSize: 12),
-                            filled: true,
-                            fillColor: const Color(0xFF0F172A),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _accountController,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          decoration: InputDecoration(
-                            labelText: 'Account # (Optional)',
-                            labelStyle: const TextStyle(color: Colors.grey, fontSize: 12),
-                            filled: true,
-                            fillColor: const Color(0xFF0F172A),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+          if (incident?.isRecorded == true)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Times start from Rollercoaster\'s record. Adjust them to when your own service was out.',
+                style: TextStyle(fontSize: 11.5, color: Colors.grey),
               ),
             ),
-            const SizedBox(height: 20),
-
-            // Credit Calculation Highlight Cards
-            Row(
+          const SizedBox(height: 22),
+          _heading('2. Your bill'),
+          _box(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF334155)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Prorated Value', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                        const SizedBox(height: 4),
-                        Text(
-                          '\$${prorated.toStringAsFixed(2)}',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                        Text('${incident?.formattedDuration ?? '0m'} offline', style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                      ],
-                    ),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Monthly bill', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                    Text('\$${_monthlyBill.toInt()} / mo', style: const TextStyle(color: _accent, fontWeight: FontWeight.bold, fontSize: 16)),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.5)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Suggested Claim', style: TextStyle(fontSize: 11, color: Color(0xFF10B981))),
-                        const SizedBox(height: 4),
-                        Text(
-                          '\$${courtesy.toStringAsFixed(2)}',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
-                        ),
-                        const Text('Standard courtesy', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                      ],
-                    ),
-                  ),
+                Slider(
+                  value: _monthlyBill,
+                  min: 20,
+                  max: 300,
+                  divisions: 56,
+                  activeColor: _accent,
+                  inactiveColor: const Color(0xFF0F172A),
+                  onChanged: (v) => setState(() => _monthlyBill = v),
+                ),
+                Row(
+                  children: [
+                    Expanded(child: _field(_nameController, 'Your name (optional)')),
+                    const SizedBox(width: 8),
+                    Expanded(child: _field(_accountController, 'Account # (optional)')),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 24),
-
-            // Step 3: Generated Claim Letter
+            padding: 16,
+          ),
+          const SizedBox(height: 16),
+          _box(
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  '3. Generated Credit Claim Letter',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.copy, size: 14, color: Color(0xFF38BDF8)),
-                  label: const Text('Copy', style: TextStyle(color: Color(0xFF38BDF8), fontSize: 13, fontWeight: FontWeight.bold)),
-                  onPressed: () => _copyToClipboard(generatedLetter),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F172A),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF334155)),
-              ),
-              child: SelectableText(
-                generatedLetter,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11.5,
-                  color: Colors.white70,
-                  height: 1.45,
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Primary Action Button: Copy
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.copy_rounded, color: Colors.white),
-                label: const Text(
-                  'Copy Claim Letter to Clipboard',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                onPressed: () => _copyToClipboard(generatedLetter),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Support Phone / Live Chat Shortcut
-            if (supportPhone != null)
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF334155)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.phone_in_talk, size: 16, color: Color(0xFF38BDF8)),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${incident?.serviceName} Support: $supportPhone',
-                          style: const TextStyle(color: Colors.white, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                    InkWell(
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: supportPhone));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Copied phone number $supportPhone')),
-                        );
-                      },
-                      child: const Text('Copy #', style: TextStyle(color: Color(0xFF38BDF8), fontSize: 12, fontWeight: FontWeight.bold)),
-                    ),
+                    const Text('Prorated cost of the outage', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    const SizedBox(height: 2),
+                    Text('${incident?.formattedDuration ?? '0m'} of a 30-day month', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                   ],
                 ),
+                Text('\$${prorated.toStringAsFixed(2)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
+              ],
+            ),
+            padding: 14,
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Each provider decides how much to credit. This is what the lost time cost you, not a promised amount.',
+              style: TextStyle(fontSize: 11.5, color: Colors.grey),
+            ),
+          ),
+          const SizedBox(height: 22),
+          _heading('3. Your request'),
+          _box(
+            SelectableText(letter, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, color: Colors.white70, height: 1.45)),
+            padding: 14,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-            const SizedBox(height: 40),
-          ],
-        ),
+              icon: const Icon(Icons.copy_rounded, color: Colors.white),
+              label: const Text('Copy request', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
+              onPressed: letter.isEmpty ? null : () => _copy(letter, 'Request copied. Paste it into your provider\'s chat or message form.'),
+            ),
+          ),
+          const SizedBox(height: 40),
+        ],
       ),
     );
   }
+
+  Widget _heading(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white)),
+      );
+
+  Widget _box(Widget child, {double padding = 0}) => Container(
+        width: double.infinity,
+        padding: padding == 0 ? const EdgeInsets.symmetric(horizontal: 14) : EdgeInsets.all(padding),
+        decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(12), border: Border.all(color: _edge)),
+        child: child,
+      );
+
+  Widget _note(String text, {VoidCallback? retry}) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          children: [
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 12.5, color: Colors.white70))),
+            if (retry != null) TextButton(onPressed: retry, child: const Text('Retry', style: TextStyle(color: _accent))),
+          ],
+        ),
+      );
+
+  Widget _option({required String id, required String title, required String subtitle}) {
+    final selected = _choice == id;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: selected ? _accent : _edge, width: selected ? 1.5 : 1),
+      ),
+      child: ListTile(
+        dense: true,
+        onTap: () => setState(() => _select(id)),
+        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? _accent : Colors.grey),
+        title: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+      ),
+    );
+  }
+
+  Widget _timeButton(String label, String value, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(12), border: Border.all(color: _edge)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              const SizedBox(height: 2),
+              Text(value, style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _field(TextEditingController c, String label) => TextField(
+        controller: c,
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: Colors.grey, fontSize: 12),
+          filled: true,
+          fillColor: const Color(0xFF0F172A),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        onChanged: (_) => setState(() {}),
+      );
 }

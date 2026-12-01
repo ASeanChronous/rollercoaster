@@ -1,3 +1,4 @@
+import '../constants/app_constants.dart';
 import 'package:flutter/material.dart';
 
 class WatchlistLocation {
@@ -35,10 +36,11 @@ class WatchlistLocation {
     return WatchlistLocation(
       id: json['id'] as String? ?? '',
       label: json['label'] as String? ?? 'Saved Location',
-      zip: json['zip'] as String? ?? '75001',
+      zip: json['zip'] as String? ?? '',
       cityState: json['cityState'] as String? ?? '',
       iconName: json['iconName'] as String? ?? 'home',
-      primaryIspSlug: json['primaryIspSlug'] as String?,
+      // Older versions saved provider IDs the server doesn't recognize.
+      primaryIspSlug: AppConstants.legacyProviderIds[json['primaryIspSlug']] ?? json['primaryIspSlug'] as String?,
     );
   }
 

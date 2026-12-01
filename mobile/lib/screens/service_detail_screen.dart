@@ -450,7 +450,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                'Multiple independent outage signals are confirmed in this area. You do not need to replace your hardware — engineers are already notified.',
+                'Other people near you are reporting the same problem, so it\'s likely on the provider\'s side. Restarting or replacing your equipment probably won\'t help.',
                 style: TextStyle(fontSize: 13, color: Colors.grey[300]),
               ),
             ),

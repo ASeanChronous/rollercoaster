@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../providers/app_state.dart';
 import '../constants/app_constants.dart';
+import '../services/api_service.dart';
 
 class ReportScreen extends StatefulWidget {
   final String? preselectedSlug;
@@ -38,19 +38,6 @@ class _ReportScreenState extends State<ReportScreen> {
     super.dispose();
   }
 
-  Future<void> _sendSmsReport() async {
-    final serviceName = _selectedSlug ?? 'Unknown Service';
-    final zip = _zipController.text.trim();
-    final problem = AppConstants.problemLabels[_selectedProblem] ?? _selectedProblem;
-    final comment = _commentController.text.trim();
-
-    final body = 'ROLLERCOASTER REPORT: $serviceName (ZIP: ${zip.isEmpty ? "Unknown" : zip}) - Issue: $problem${comment.isNotEmpty ? " Note: $comment" : ""}';
-    final uri = Uri.parse('sms:?body=${Uri.encodeComponent(body)}');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    }
-  }
-
   Future<void> _submit() async {
     if (_selectedSlug == null || _selectedSlug!.isEmpty) {
       setState(() => _error = 'Please select a service.');
@@ -68,59 +55,94 @@ class _ReportScreenState extends State<ReportScreen> {
     });
 
     final state = context.read<AppState>();
-    final res = await state.api.submitReport(
+    final res = await state.submitReport(
       serviceSlug: _selectedSlug!,
       problemType: _selectedProblem,
       zip: zip,
       comment: _commentController.text.trim(),
     );
 
+    if (!mounted) return;
     setState(() => _isSubmitting = false);
 
-    if (res['ok'] == true && mounted) {
-      final nearby = res['nearby'] ?? 1;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
-            children: [
-              Icon(Icons.check_circle, color: Color(0xFF10B981), size: 28),
-              SizedBox(width: 10),
-              Text('Report Logged!', style: TextStyle(color: Colors.white, fontSize: 18)),
-            ],
-          ),
-          content: Text(
-            'Thank you for reporting. Your signal has been registered.\n\n$nearby other reports have been submitted nearby in the last hour.',
-            style: const TextStyle(color: Colors.grey, fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.pop(context);
-                state.loadServices();
-              },
-              child: const Text('Done', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-      );
-    } else if (mounted) {
-      setState(() => _error = res['error']?.toString() ?? 'Failed to submit report');
+    switch (res.outcome) {
+      case ReportOutcome.sent:
+        final others = (res.nearbyLastHour ?? 1) - 1;
+        _showResult(
+          icon: Icons.check_circle,
+          color: const Color(0xFF10B981),
+          title: 'Report sent',
+          body: others > 0
+              ? 'Thanks. $others other ${others == 1 ? 'person' : 'people'} near you reported this service in the last hour.'
+              : 'Thanks. Your report is counted. You\'re the first near you to report this in the last hour.',
+          onDone: state.loadServices,
+        );
+      case ReportOutcome.offline:
+        _showResult(
+          icon: Icons.schedule_send_rounded,
+          color: const Color(0xFFF59E0B),
+          title: 'Saved, not sent yet',
+          body: 'Rollercoaster can\'t be reached right now, so your report is saved on this phone. '
+              'It will be sent automatically when you\'re back online (within 2 hours, while it still describes a current outage).',
+        );
+      case ReportOutcome.rejected:
+        setState(() => _error = res.error);
     }
   }
+
+  void _showResult({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String body,
+    VoidCallback? onDone,
+  }) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(icon, color: color, size: 28),
+            const SizedBox(width: 10),
+            Text(title, style: const TextStyle(color: Colors.white, fontSize: 18)),
+          ],
+        ),
+        content: Text(body, style: const TextStyle(color: Colors.grey, fontSize: 14)),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _commentController.clear();
+              // This screen is both a tab and a pushed page; only pop when pushed.
+              Navigator.maybePop(context);
+              onDone?.call();
+            },
+            child: const Text('Done', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Problem types the server accepts for the selected service.
+  List<String> _problemsFor() => AppConstants.problemTypesFor(AppConstants.serviceCatalog[_selectedSlug]?.$2);
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final services = state.services;
+    // The full catalog, not the loaded statuses, so reporting works offline and
+    // isn't limited to the category selected on the home screen.
+    final services = AppConstants.serviceCatalog.entries.toList()
+      ..sort((a, b) => a.value.$1.toLowerCase().compareTo(b.value.$1.toLowerCase()));
 
-    if (_selectedSlug == null && services.isNotEmpty) {
-      _selectedSlug = services.first.slug;
+    if (_selectedSlug == null || !AppConstants.serviceCatalog.containsKey(_selectedSlug)) {
+      _selectedSlug = services.first.key;
     }
+    final problems = _problemsFor();
+    if (!problems.contains(_selectedProblem)) _selectedProblem = problems.first;
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
@@ -162,10 +184,10 @@ class _ReportScreenState extends State<ReportScreen> {
                   dropdownColor: const Color(0xFF1E293B),
                   style: const TextStyle(color: Colors.white, fontSize: 15),
                   icon: const Icon(Icons.arrow_drop_down, color: Colors.grey),
-                  items: services.map((s) {
+                  items: services.map((e) {
                     return DropdownMenuItem(
-                      value: s.slug,
-                      child: Text(s.name),
+                      value: e.key,
+                      child: Text(e.value.$1),
                     );
                   }).toList(),
                   onChanged: (val) {
@@ -182,10 +204,10 @@ class _ReportScreenState extends State<ReportScreen> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: AppConstants.problemLabels.entries.map((entry) {
-                final isSelected = _selectedProblem == entry.key;
+              children: problems.map((key) {
+                final isSelected = _selectedProblem == key;
                 return ChoiceChip(
-                  label: Text(entry.value),
+                  label: Text(AppConstants.problemLabels[key] ?? key),
                   labelStyle: TextStyle(
                     fontSize: 12,
                     fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
@@ -197,7 +219,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   side: BorderSide(
                     color: isSelected ? const Color(0xFF2563EB) : const Color(0xFF334155),
                   ),
-                  onSelected: (_) => setState(() => _selectedProblem = entry.key),
+                  onSelected: (_) => setState(() => _selectedProblem = key),
                 );
               }).toList(),
             ),
@@ -281,23 +303,13 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
               ),
             ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFF334155)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.sms_outlined, color: Color(0xFF38BDF8), size: 18),
-                label: const Text(
-                  'No Internet? Send Report via SMS',
-                  style: TextStyle(color: Color(0xFF38BDF8), fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                onPressed: _sendSmsReport,
+            if (state.pendingReportCount > 0) ...[
+              const SizedBox(height: 12),
+              Text(
+                '${state.pendingReportCount} report${state.pendingReportCount == 1 ? '' : 's'} saved on this phone, waiting to send when you\'re back online.',
+                style: const TextStyle(fontSize: 12, color: Color(0xFFF59E0B)),
               ),
-            ),
+            ],
             const SizedBox(height: 24),
           ],
         ),

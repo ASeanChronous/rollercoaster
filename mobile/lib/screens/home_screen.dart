@@ -298,6 +298,43 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       return const Center(child: CircularProgressIndicator(color: Color(0xFF38BDF8)));
     }
 
+    if (list.isEmpty && state.errorMessage != null) {
+      // Not an empty "all clear": we don't know the status.
+      return RefreshIndicator(
+        onRefresh: () => state.loadServices(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            const SizedBox(height: 60),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                children: [
+                  const Icon(Icons.cloud_off_rounded, size: 48, color: Color(0xFF94A3B8)),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Status unavailable',
+                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${state.errorMessage} No outage information is shown until we can reach Rollercoaster.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.grey, fontSize: 14),
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: () => state.loadServices(),
+                    child: const Text('Try again', style: TextStyle(color: Color(0xFF38BDF8))),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (list.isEmpty) {
       return RefreshIndicator(
         onRefresh: () => state.loadServices(),

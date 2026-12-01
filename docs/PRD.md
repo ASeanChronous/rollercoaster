@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Draft v0.4 |
 | **Owner** | Sean (Traders Edge Group) |
-| **Last updated** | 2026-12-01 (v0.4: rewritten against the app as built) |
+| **Last updated** | 2026-12-01 (v0.4: rewritten against the app as built; iOS blockers A–E fixed) |
 | **Product** | Web app (Next.js) and iOS app (Flutter, in TestFlight). Android, macOS, Windows, Linux and web targets are scaffolded in the Flutter project but not released. |
 
 ---
@@ -102,13 +102,13 @@ Status key: ✅ built · 🟡 partial or has a known gap · ⬜ not started. Pri
 | Location: ZIP, state, GPS (§6.4) | P0 | ✅ | 🟡 ZIP and state only, no GPS |
 | Overview by provider with category filters (§6.5) | P0 | ✅ | ✅ |
 | Alerts (§6.6) | P0 | 🟡 email logged not sent; browser alerts only while a tab is open | ⬜ no push notifications |
-| Crowd reporting with anti-abuse (§6.7) | P0 | ✅ | 🟡 offline submissions falsely shown as sent |
+| Crowd reporting with anti-abuse (§6.7) | P0 | ✅ | ✅ queued while offline, sent on reconnect |
 | Troubleshooting (§6.8) | P0 | ✅ | ✅ |
 | "Is It Me or Them?" diagnoser (§6.9) | P1 | 🟡 "probably not you" message only | ✅ |
-| Bill credit claimer (§6.10) | P1 | ⬜ | 🟡 uses sample outages, not real history |
-| Multi-location watchlist (§6.11) | P1 | ⬜ | ✅ stored on device only |
+| Bill credit claimer (§6.10) | P1 | ⬜ | ✅ real recorded outages or user-entered times |
+| Multi-location watchlist (§6.11) | P1 | ⬜ | ✅ live status per place; stored on device only |
 | Severe weather context (§6.12) | P1 | ✅ state and ZIP pages | ✅ banner and map overlay |
-| Offline and low-data mode (§6.13) | P1 | ⬜ | 🟡 cached data and emergency guide; see §8 |
+| Offline and low-data mode (§6.13) | P1 | ⬜ | ✅ labeled cache, report queue, emergency guide |
 | Backup connectivity suggestions (§6.14) | P1 | ⬜ | 🟡 hotspot advice only |
 | Accessibility (§6.15) | P0 | ✅ | not yet audited |
 | Reliability scores, widgets, public API, predictive alerts (§6.16) | P2 | ⬜ | ⬜ |
@@ -152,7 +152,9 @@ Home screen with services sorted by severity, report counts, sparklines, "near m
 ### 6.7 Crowd reporting (P0) ✅ web · 🟡 iOS
 One-tap report with problem type, ZIP and optional comment. Anti-abuse: one report per device per service per 10 minutes, 12 per IP per hour, first-time reporters weighted 0.6, bursts from one network block weighted 0.1, profanity masked. The client IP is taken only from headers our own host sets, so it can't be faked to dodge limits.
 
-Gaps: no bot check (CAPTCHA/Turnstile), no "me too" button, no moderation queue. On iOS, a report sent while offline shows a success message although nothing was sent, and "Send via SMS" opens a blank message with no recipient (§8).
+iOS: problem types are limited to those the server accepts for the chosen service, and the full service list is available offline. A report that can't be sent is saved on the phone, labeled "Saved, not sent yet", and sent when the app next reaches the server (dropped after 2 hours as no longer current).
+
+Gaps: no bot check (CAPTCHA/Turnstile), no "me too" button, no moderation queue.
 
 ### 6.8 Troubleshooting (P0) ✅
 Provider-type checklists (internet, mobile, apps, gaming, banking, power). When an outage is confirmed near the user, the web page leads with "It's probably not you."
@@ -161,17 +163,16 @@ Provider-type checklists (internet, mobile, apps, gaming, banking, power). When 
 Three checks in a few seconds: can the phone reach the internet (via Cloudflare's and Google's public endpoints), is the chosen service down, and is a local internet provider down? The verdict is "It's them", "It's your provider (name)" or "It's your connection", with a recommended action. **Next:** bring it to the web app; it's the strongest reason to choose Rollercoaster over a plain status page.
 
 ### 6.10 Bill credit claimer (P1) 🟡 iOS
-Calculates a prorated credit (monthly bill ÷ 720 hours × outage hours, with at least one day's credit for long outages), suggests a courtesy-credit ask, and generates a claim letter to copy into the provider's chat. **Blocking gap:** the outages it offers are three hardcoded samples. It must use real outage history (stored per user location), or let the user enter the dates themselves.
+Lists outages Rollercoaster actually recorded for billed providers (internet, mobile, TV) in the user's state or nationwide (`/api/history`, last 48 hours), or lets the user enter the provider and times. Times can be adjusted to the user's own experience. Shows the prorated cost (monthly bill ÷ 720 hours × hours out) and drafts a request to copy into the provider's chat. The letter only cites Rollercoaster for outages it recorded and makes no claims about verification or provider policies. **Next:** longer history once data is stored (§8 F).
 
 ### 6.11 Multi-location watchlist (P1) ✅ iOS
-Saved places (home, office, family) with a label, icon and main provider; one-tap switching in the location bar. Stored on the device only. **Next:** link to alerts, and add to web.
+Saved places (home, office, family) with a label, icon and main provider; one-tap switching in the location bar; each card shows that provider's live status near that place. Starts empty. Stored on the device only. **Next:** link to alerts, and add to web.
 
 ### 6.12 Severe weather context (P1) ✅
 NWS warnings on web state and ZIP pages, and as a banner and map overlay on iOS, with a plain explanation of how storms cause outages.
 
 ### 6.13 Offline and low-data mode (P1) 🟡 iOS
-- **Built:** last successful status is cached and shown with an "Offline mode" label and time. An emergency guide works with no connection: texting carriers' outage short codes, hotspot steps and recovery tips.
-- **Gaps (§8):** when the server can't be reached, the app currently shows built-in sample data as live instead of the cache. Carrier short codes are unverified.
+- **Built:** when the server can't be reached, the last real status is shown with an "Offline mode" label and time; with no cache, the app says status is unavailable. Reports queue on the phone. An emergency guide works with no connection: hotspot steps, restart steps, and outage text codes verified on providers' own support pages (Xfinity: OUT to 266278; Frontier: OUTAGE to 70994).
 
 ### 6.14 Backup connectivity (P1) 🟡
 Hotspot guidance exists (iOS emergency guide, troubleshooting). Provider alternatives by address need availability data (FiberFinder or the FCC Broadband Map) and are the main affiliate revenue opportunity (§11).
@@ -192,15 +193,15 @@ Reliability scores and provider comparison by ZIP · embeddable widgets · publi
 
 ## 8. Launch blockers
 
-Ordered by severity. **A–E would mislead users or break trust if shipped as-is.**
+Ordered by severity. A–E (trust failures in the iOS app) were fixed on 2026-12-01; the fixes also removed a hardcoded "Disruptions Reported" badge for ZIP 75001 in the watchlist and pre-filled sample watchlist places.
 
 | # | Blocker | Where | Fix |
 |---|---|---|---|
-| A | **Fake outages shown as live.** If the server can't be reached, the iOS app shows built-in sample data (Spectrum and PlayStation Network down) as if live, never enters its offline mode, and caches the samples as the "last known" status. | iOS `api_service.dart`, `app_state.dart` | Let errors reach the app state so it shows the real cache labeled "offline", or a clear error. Remove sample data from release builds. |
-| B | **False "report sent".** A report submitted offline shows success with a made-up "12 nearby". | iOS report flow | Queue the report and send it when back online, or say it wasn't sent. |
-| C | **Credit letters for outages that didn't happen.** The claimer lists three hardcoded sample outages. | iOS credit service | Use real stored outage history, or manual entry of dates and times. |
-| D | **Unverified carrier short codes** in the emergency guide (e.g. 468311, 266278, 88288). | iOS emergency guide | Verify each against the carrier's own site, or remove. |
-| E | **SMS report has no recipient**; nothing on our side receives texts. | iOS report screen | Remove until an SMS number (e.g. Twilio) and inbound handler exist. |
+| A | ~~Fake outages shown as live~~ **Fixed 2026-12-01.** No sample data in the app; failures show the labeled cache or "Status unavailable"; caches from older builds are discarded; the map shows an error instead of an empty map; no invented weather warnings. | iOS | Covered by `mobile/test/honest_data_test.dart` |
+| B | ~~False "report sent"~~ **Fixed.** Offline reports are queued and labeled "Saved, not sent yet". | iOS | Tested |
+| C | ~~Credit letters for outages that didn't happen~~ **Fixed.** Real recorded outages or user-entered times; truthful letter. | iOS + `/api/history` | Tested |
+| D | ~~Unverified carrier short codes~~ **Fixed.** Only codes documented by the provider remain; unverified support phone numbers removed. | iOS | Re-verify before adding codes |
+| E | ~~SMS report with no recipient~~ **Fixed.** Removed until an SMS number and inbound handler exist. | iOS | — |
 | F | **Data is lost on every restart or deploy** (reports, alerts, baselines). | Web server `Store` | Postgres (Fly Postgres, Neon or Supabase). |
 | G | **No real alerts delivery**: email logged only, no push. | Web + iOS | Email provider (Resend/Postmark) with confirm-your-email step; web push; iOS push (APNs). |
 | H | **Map tile licensing.** OSM's public server forbids heavy use; Esri's and CARTO's basemaps generally require an account or commercial terms; the iOS app sends the CARTO key in a way CARTO doesn't use. | Web + iOS | Pick one commercial provider with a key restricted to our domain and app; apply it to both. |
@@ -244,7 +245,7 @@ Note: any of these makes the site commercial, which rules out non-commercial dat
 | **0 – Foundations** | PRD, service registry, detection engine, source adapters, simulator | ✅ Done |
 | **1 – MVP build** | Web P0 features; Fly.io deploy setup; official status pages; NWS weather | ✅ Done (deploy unverified) |
 | **1b – iOS** | Flutter app, diagnoser, watchlist, credit claimer, weather overlay, offline guide; TestFlight | ✅ In TestFlight |
-| **2 – Launch readiness** | Fix blockers A–E; database (F); email + push alerts (G); map tile license (H); server-side app checks (§5.3); production deploy (J); legal (K) | ⬜ Next |
+| **2 – Launch readiness** | ✅ Blockers A–E fixed. Database (F); email + push alerts (G); map tile license (H); server-side app checks (§5.3); production deploy (J); legal (K) | ⬜ Next |
 | **3 – Private beta** | Real mode on; invite users in 2–3 metro areas to seed reports; tune thresholds on real data | ⬜ |
 | **4 – Public launch** | Web + App Store; search-optimized service and state pages; diagnoser on web | ⬜ |
 | **5 – Grow** | Licensed data when affordable; backup-ISP affiliate; reliability scores; widgets/API; Android | ⬜ |

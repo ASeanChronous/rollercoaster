@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 enum DiagnosticVerdictType {
   itsThem,      // Target service is down, your internet is fine
-  itsYourIsp,   // Your ISP has a confirmed outage in your area
+  itsYourIsp,   // Your ISP has reported problems in your area
   localGlitch,  // Your device or Wi-Fi is failing, but no neighborhood outage reported
   allOperational, // Everything is working normally
+  cannotCheck,  // Rollercoaster couldn't be reached, so outages near you are unknown
 }
 
 class DiagnosticStep {

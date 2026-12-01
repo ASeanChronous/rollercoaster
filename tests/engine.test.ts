@@ -82,3 +82,11 @@ describe("engine (demo mode)", () => {
     expect(engine.alerts.unsubscribe(sub.id, sub.token)).toBe(true);
   });
 });
+
+describe("outage history for credit claims", () => {
+  it("includes the resolved Xfinity outage recorded in Illinois", () => {
+    const h = engine.history({ slug: "xfinity" }, NOW - 48 * 60 * MINUTE).filter((i) => i.area === "IL" && i.end);
+    expect(h.length).toBeGreaterThan(0);
+    expect(h[0].end! - h[0].start).toBeGreaterThan(30 * MINUTE);
+  });
+});

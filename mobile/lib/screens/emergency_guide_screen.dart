@@ -79,28 +79,27 @@ class EmergencyGuideScreen extends StatelessWidget {
           ),
           const SizedBox(height: 10),
 
-          _buildSmsCard(
-            provider: 'Spectrum',
-            shortcode: '468311',
-            textCommand: 'OUTAGE',
-            description: 'Texts Spectrum automated bot to check your account status',
-            onTap: () => _sendSms('468311', 'OUTAGE'),
-          ),
-          const SizedBox(height: 8),
+          // Only codes documented on the provider's own support pages
+          // (checked December 2026). Re-verify before adding or changing one.
           _buildSmsCard(
             provider: 'Xfinity (Comcast)',
             shortcode: '266278',
-            textCommand: 'OUTAGE',
-            description: 'Requests status update on your local node',
-            onTap: () => _sendSms('266278', 'OUTAGE'),
+            textCommand: 'OUT',
+            description: 'Text OUT to 266278 to check for a known outage in your area. Your number may need to be on your Xfinity account.',
+            onTap: () => _sendSms('266278', 'OUT'),
           ),
           const SizedBox(height: 8),
           _buildSmsCard(
-            provider: 'AT&T',
-            shortcode: '88288',
-            textCommand: 'ALERT',
-            description: 'Signs up for SMS updates on active wire repairs',
-            onTap: () => _sendSms('88288', 'ALERT'),
+            provider: 'Frontier',
+            shortcode: '70994',
+            textCommand: 'OUTAGE',
+            description: 'Text OUTAGE to 70994 for an outage update by text.',
+            onTap: () => _sendSms('70994', 'OUTAGE'),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Other providers (including Spectrum and AT&T) send outage texts through alerts you turn on in their app or account settings. Turn them on before you need them.',
+            style: TextStyle(fontSize: 11.5, color: Colors.grey),
           ),
 
           const SizedBox(height: 24),
@@ -151,7 +150,7 @@ class EmergencyGuideScreen extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const Text(
-            'The standard 10-second button press is insufficient; follow this complete discharge routine.',
+            'A full power-off restart clears more problems than pressing the reset button. Follow these steps in order.',
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 10),
@@ -173,7 +172,7 @@ class EmergencyGuideScreen extends StatelessWidget {
                 _StepRow(
                   step: '2',
                   title: 'Wait 60 Full Seconds',
-                  desc: 'Capacitors on optical fiber ONTs and DOCSIS modems require 45–60 seconds to fully reset their routing tables.',
+                  desc: 'Give the equipment a full minute without power so it restarts cleanly.',
                 ),
                 _StepRow(
                   step: '3',

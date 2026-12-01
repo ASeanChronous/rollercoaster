@@ -11,8 +11,12 @@ class StorageService {
   static const String _keyState = 'saved_state';
   static const String _keyFavorites = 'favorite_services';
   static const String _keyWatchlist = 'watchlist_locations';
-  static const String _keyCachedServices = 'cached_services_data';
-  static const String _keyCachedTimestamp = 'cached_services_timestamp';
+  // v2: earlier builds could cache built-in sample outages as if they were
+  // live, so the old keys are discarded on startup (see init).
+  static const String _keyCachedServices = 'cached_services_v2';
+  static const String _keyCachedTimestamp = 'cached_services_v2_timestamp';
+  static const List<String> _legacyCacheKeys = ['cached_services_data', 'cached_services_timestamp'];
+  static const String _keyPendingReports = 'pending_reports';
   static const String _keyMapProvider = 'map_tile_provider';
   static const String _keyMapApiKey = 'map_tile_api_key';
 
@@ -24,6 +28,9 @@ class StorageService {
     if (!_prefs.containsKey(_keyDeviceId)) {
       final newId = const Uuid().v4();
       await _prefs.setString(_keyDeviceId, newId);
+    }
+    for (final key in _legacyCacheKeys) {
+      await _prefs.remove(key);
     }
   }
 
@@ -92,28 +99,9 @@ class StorageService {
   bool isFavorite(String slug) => favorites.contains(slug);
 
   List<WatchlistLocation> get watchlist {
+    // Starts empty: only places the user added.
     final raw = _prefs.getStringList(_keyWatchlist);
-    if (raw == null || raw.isEmpty) {
-      // Default pre-seeded watchlist
-      return [
-        WatchlistLocation(
-          id: 'home',
-          label: 'Home',
-          zip: '75001',
-          cityState: 'Dallas, TX',
-          iconName: 'home',
-          primaryIspSlug: 'spectrum',
-        ),
-        WatchlistLocation(
-          id: 'office',
-          label: 'Downtown Office',
-          zip: '10001',
-          cityState: 'New York, NY',
-          iconName: 'work',
-          primaryIspSlug: 'verizon',
-        ),
-      ];
-    }
+    if (raw == null || raw.isEmpty) return [];
     return raw
         .map((str) => WatchlistLocation.fromJson(json.decode(str) as Map<String, dynamic>))
         .toList();
@@ -162,4 +150,66 @@ class StorageService {
     final ts = _prefs.getInt(_keyCachedTimestamp);
     return ts != null ? DateTime.fromMillisecondsSinceEpoch(ts) : null;
   }
+
+  /// Reports that couldn't be sent because the phone was offline. Sent the
+  /// next time the app reaches the server.
+  List<PendingReport> get pendingReports {
+    final raw = _prefs.getStringList(_keyPendingReports) ?? [];
+    final out = <PendingReport>[];
+    for (final item in raw) {
+      try {
+        out.add(PendingReport.fromJson(json.decode(item) as Map<String, dynamic>));
+      } catch (_) {
+        // Skip a corrupt entry rather than losing the rest.
+      }
+    }
+    return out;
+  }
+
+  Future<void> setPendingReports(List<PendingReport> reports) async {
+    await _prefs.setStringList(_keyPendingReports, reports.map((r) => json.encode(r.toJson())).toList());
+  }
+
+  Future<void> addPendingReport(PendingReport report) async {
+    // Keep the queue small; old offline reports stop being useful quickly.
+    final list = [...pendingReports, report];
+    await setPendingReports(list.length > 20 ? list.sublist(list.length - 20) : list);
+  }
+}
+
+class PendingReport {
+  final String serviceSlug;
+  final String problemType;
+  final String zip;
+  final String comment;
+  final DateTime createdAt;
+
+  PendingReport({
+    required this.serviceSlug,
+    required this.problemType,
+    required this.zip,
+    required this.comment,
+    required this.createdAt,
+  });
+
+  /// Reports older than this describe a past outage, not a current one.
+  static const Duration maxAge = Duration(hours: 2);
+
+  bool isStale(DateTime now) => now.difference(createdAt) > maxAge;
+
+  factory PendingReport.fromJson(Map<String, dynamic> j) => PendingReport(
+        serviceSlug: j['serviceSlug'] as String,
+        problemType: j['problemType'] as String,
+        zip: j['zip'] as String,
+        comment: j['comment'] as String? ?? '',
+        createdAt: DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'serviceSlug': serviceSlug,
+        'problemType': problemType,
+        'zip': zip,
+        'comment': comment,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+      };
 }

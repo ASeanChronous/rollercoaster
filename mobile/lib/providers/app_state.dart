@@ -18,14 +18,16 @@ class AppState extends ChangeNotifier {
   String? _errorMessage;
   List<ServiceSummary> _services = [];
   List<WeatherAlert> _weatherAlerts = [];
+  bool _flushing = false;
 
-  AppState({required this.storage}) {
+  AppState({required this.storage, ApiService? apiOverride}) {
     _zip = storage.savedZip;
     _state = storage.savedState;
-    api = ApiService(
-      baseUrl: storage.baseUrl,
-      deviceId: storage.deviceId,
-    );
+    api = apiOverride ??
+        ApiService(
+          baseUrl: storage.baseUrl,
+          deviceId: storage.deviceId,
+        );
     loadServices();
   }
 
@@ -38,6 +40,7 @@ class AppState extends ChangeNotifier {
   DateTime? get lastCachedTime => storage.lastCachedTime;
   String? get errorMessage => _errorMessage;
   List<WeatherAlert> get weatherAlerts => _weatherAlerts;
+  int get pendingReportCount => storage.pendingReports.length;
 
   List<ServiceSummary> get services {
     var filtered = _services;
@@ -145,17 +148,79 @@ class AppState extends ChangeNotifier {
       _weatherAlerts = results[1] as List<WeatherAlert>;
       _isOffline = false;
       await storage.cacheServices(_services);
-    } catch (e) {
+      // We're online: send anything queued while we weren't.
+      await flushPendingReports();
+    } on ApiException catch (e) {
+      // Never substitute invented data. Show the last real status, labeled as
+      // offline, or say plainly that status couldn't be loaded.
       final cached = storage.getCachedServices();
       if (cached != null && cached.isNotEmpty) {
         _services = cached;
         _isOffline = true;
       } else {
-        _errorMessage = 'Could not load service status';
+        _services = [];
+        _isOffline = false;
+        _errorMessage = e.message;
       }
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Submit a report, queueing it on the phone if the server can't be reached.
+  Future<ReportResult> submitReport({
+    required String serviceSlug,
+    required String problemType,
+    required String zip,
+    String comment = '',
+  }) async {
+    final result = await api.submitReport(
+      serviceSlug: serviceSlug,
+      problemType: problemType,
+      zip: zip,
+      comment: comment,
+    );
+    if (result.outcome == ReportOutcome.offline) {
+      await storage.addPendingReport(PendingReport(
+        serviceSlug: serviceSlug,
+        problemType: problemType,
+        zip: zip,
+        comment: comment,
+        createdAt: DateTime.now(),
+      ));
+      notifyListeners();
+    }
+    return result;
+  }
+
+  /// Send queued reports. Reports the server rejects, or that are too old to
+  /// describe a current outage, are dropped; ones that still can't reach the
+  /// server stay queued.
+  Future<int> flushPendingReports() async {
+    if (_flushing) return 0;
+    final queue = storage.pendingReports;
+    if (queue.isEmpty) return 0;
+    _flushing = true;
+    var sent = 0;
+    final keep = <PendingReport>[];
+    try {
+      final now = DateTime.now();
+      for (final r in queue) {
+        if (r.isStale(now)) continue;
+        final result = await api.submitReport(
+          serviceSlug: r.serviceSlug,
+          problemType: r.problemType,
+          zip: r.zip,
+          comment: r.comment,
+        );
+        if (result.outcome == ReportOutcome.sent) sent++;
+        if (result.outcome == ReportOutcome.offline) keep.add(r);
+      }
+      await storage.setPendingReports(keep);
+    } finally {
+      _flushing = false;
+    }
+    return sent;
   }
 }

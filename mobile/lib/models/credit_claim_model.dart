@@ -1,3 +1,7 @@
+/// Where an outage record came from. The claim letter only cites
+/// Rollercoaster as a source for outages it actually recorded.
+enum IncidentSource { recorded, userEntered }
+
 class OutageIncidentRecord {
   final String id;
   final String serviceName;
@@ -5,9 +9,13 @@ class OutageIncidentRecord {
   final String zip;
   final DateTime startedAt;
   final DateTime? resolvedAt;
-  final int durationMinutes;
-  final int peakReports;
-  final String statusSummary;
+
+  /// Where Rollercoaster saw the outage, e.g. "Texas" or "Nationwide".
+  final String areaLabel;
+
+  /// Worst status Rollercoaster recorded: "possible" or "problems".
+  final String? peakLevel;
+  final IncidentSource source;
 
   OutageIncidentRecord({
     required this.id,
@@ -16,52 +24,56 @@ class OutageIncidentRecord {
     required this.zip,
     required this.startedAt,
     this.resolvedAt,
-    required this.durationMinutes,
-    required this.peakReports,
-    required this.statusSummary,
+    this.areaLabel = '',
+    this.peakLevel,
+    this.source = IncidentSource.userEntered,
   });
 
   bool get isResolved => resolvedAt != null;
+  bool get isRecorded => source == IncidentSource.recorded;
+
+  int get durationMinutes {
+    final end = resolvedAt ?? DateTime.now();
+    final minutes = end.difference(startedAt).inMinutes;
+    return minutes < 0 ? 0 : minutes;
+  }
 
   String get formattedDuration {
     final hours = durationMinutes ~/ 60;
     final mins = durationMinutes % 60;
-    if (hours > 0 && mins > 0) {
-      return '${hours}h ${mins}m';
-    } else if (hours > 0) {
-      return '${hours}h';
-    } else {
-      return '${mins}m';
-    }
+    if (hours > 0 && mins > 0) return '${hours}h ${mins}m';
+    if (hours > 0) return '${hours}h';
+    return '${mins}m';
   }
 
-  factory OutageIncidentRecord.fromJson(Map<String, dynamic> json) {
+  OutageIncidentRecord copyWith({DateTime? startedAt, DateTime? resolvedAt, String? zip}) {
     return OutageIncidentRecord(
-      id: json['id'] as String? ?? '',
-      serviceName: json['serviceName'] as String? ?? '',
-      serviceSlug: json['serviceSlug'] as String? ?? '',
-      zip: json['zip'] as String? ?? '',
-      startedAt: DateTime.fromMillisecondsSinceEpoch(json['startedAt'] as int),
-      resolvedAt: json['resolvedAt'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(json['resolvedAt'] as int)
-          : null,
-      durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
-      peakReports: (json['peakReports'] as num?)?.toInt() ?? 0,
-      statusSummary: json['statusSummary'] as String? ?? '',
+      id: id,
+      serviceName: serviceName,
+      serviceSlug: serviceSlug,
+      zip: zip ?? this.zip,
+      startedAt: startedAt ?? this.startedAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      areaLabel: areaLabel,
+      peakLevel: peakLevel,
+      source: source,
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'serviceName': serviceName,
-      'serviceSlug': serviceSlug,
-      'zip': zip,
-      'startedAt': startedAt.millisecondsSinceEpoch,
-      'resolvedAt': resolvedAt?.millisecondsSinceEpoch,
-      'durationMinutes': durationMinutes,
-      'peakReports': peakReports,
-      'statusSummary': statusSummary,
-    };
+  /// Parses one entry from the server's `/api/history` response.
+  factory OutageIncidentRecord.fromHistoryJson(Map<String, dynamic> json, {required String zip}) {
+    final start = (json['start'] as num).toInt();
+    final end = (json['end'] as num?)?.toInt();
+    return OutageIncidentRecord(
+      id: '${json['slug']}-${json['area']}-$start',
+      serviceName: json['name'] as String? ?? json['slug'] as String? ?? '',
+      serviceSlug: json['slug'] as String? ?? '',
+      zip: zip,
+      startedAt: DateTime.fromMillisecondsSinceEpoch(start),
+      resolvedAt: end != null ? DateTime.fromMillisecondsSinceEpoch(end) : null,
+      areaLabel: json['areaName'] as String? ?? json['area'] as String? ?? '',
+      peakLevel: json['peak'] as String?,
+      source: IncidentSource.recorded,
+    );
   }
 }

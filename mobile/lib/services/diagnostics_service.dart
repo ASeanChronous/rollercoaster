@@ -7,8 +7,9 @@ import 'api_service.dart';
 
 class DiagnosticsService {
   final ApiService api;
+  final http.Client _client;
 
-  DiagnosticsService({required this.api});
+  DiagnosticsService({required this.api, http.Client? client}) : _client = client ?? http.Client();
 
   Future<DiagnosticVerdict> runDiagnostics({
     required ServiceSummary targetService,
@@ -26,29 +27,20 @@ class DiagnosticsService {
     bool generalInternetOk = false;
     int latency = 0;
 
-    final stopwatch = Stopwatch()..start();
-    try {
-      final res = await http
-          .get(Uri.parse('https://1.1.1.1/cdn-cgi/trace'))
-          .timeout(const Duration(seconds: 4));
-      stopwatch.stop();
-      if (res.statusCode == 200) {
-        generalInternetOk = true;
-        latency = stopwatch.elapsedMilliseconds;
-      }
-    } catch (_) {
-      stopwatch.stop();
-      // Try secondary fallback probe
+    for (final probe in [
+      'https://1.1.1.1/cdn-cgi/trace',
+      'https://dns.google/resolve?name=cloudflare.com',
+    ]) {
+      final stopwatch = Stopwatch()..start();
       try {
-        final res2 = await http
-            .get(Uri.parse('https://dns.google/resolve?name=cloudflare.com'))
-            .timeout(const Duration(seconds: 4));
-        if (res2.statusCode == 200) {
+        final res = await _client.get(Uri.parse(probe)).timeout(const Duration(seconds: 4));
+        if (res.statusCode == 200) {
           generalInternetOk = true;
           latency = stopwatch.elapsedMilliseconds;
+          break;
         }
       } catch (_) {
-        generalInternetOk = false;
+        // Try the next probe.
       }
     }
 
@@ -71,20 +63,23 @@ class DiagnosticsService {
       isRunning: true,
     ));
 
-    final serviceDetail = await api.getServiceDetail(
-      targetService.slug,
-      zip: zip,
-      state: state,
-    );
+    ServiceDetail? serviceDetail;
+    try {
+      serviceDetail = await api.getServiceDetail(targetService.slug, zip: zip, state: state);
+    } on ApiException {
+      serviceDetail = null;
+    }
 
-    final isServiceDown = serviceDetail.status.level != StatusLevel.ok;
+    final isServiceDown = serviceDetail != null && serviceDetail.status.level != StatusLevel.ok;
 
     onStepUpdate(1, DiagnosticStep(
       title: '${targetService.name} Status',
-      description: isServiceDown
-          ? '${targetService.name} has ${serviceDetail.status.current} outage reports (${serviceDetail.status.ratio.toStringAsFixed(1)}x normal)'
-          : '${targetService.name} is running normally (${serviceDetail.uptime24h.toStringAsFixed(1)}% uptime)',
-      isSuccess: !isServiceDown,
+      description: serviceDetail == null
+          ? "Couldn't reach Rollercoaster to check ${targetService.name}"
+          : isServiceDown
+              ? '${targetService.name} has ${serviceDetail.status.current} reports (${serviceDetail.status.ratio.toStringAsFixed(1)}x normal)'
+              : '${targetService.name} is running normally (${serviceDetail.uptime24h.toStringAsFixed(1)}% normal in 24 hr)',
+      isSuccess: serviceDetail == null ? false : !isServiceDown,
       isRunning: false,
     ));
 
@@ -97,67 +92,106 @@ class DiagnosticsService {
       isRunning: true,
     ));
 
-    final nearbyServices = await api.getServices(category: 'isp', zip: zip, state: state);
-    final affectedIsps = nearbyServices.where((s) => s.level != StatusLevel.ok).toList();
+    List<ServiceSummary>? nearbyServices;
+    try {
+      nearbyServices = await api.getServices(category: 'isp', zip: zip, state: state);
+    } on ApiException {
+      nearbyServices = null;
+    }
+    final affectedIsps = (nearbyServices ?? []).where((s) => s.level != StatusLevel.ok).toList();
     final isIspDown = affectedIsps.isNotEmpty;
 
     onStepUpdate(2, DiagnosticStep(
       title: 'Neighborhood & ISP Network',
-      description: isIspDown
-          ? '${affectedIsps.first.name} reporting active outage in your area'
-          : 'Local broadband providers are operating normally',
-      isSuccess: !isIspDown,
+      description: nearbyServices == null
+          ? "Couldn't check providers near you"
+          : isIspDown
+              ? '${affectedIsps.first.name} has reported problems in your area'
+              : 'Local internet providers are operating normally',
+      isSuccess: nearbyServices == null ? false : !isIspDown,
       isRunning: false,
     ));
 
     await Future.delayed(const Duration(milliseconds: 300));
 
-    // Step 3: Synthesize Diagnostic Verdict
+    return verdictFor(
+      targetName: targetService.name,
+      generalInternetOk: generalInternetOk,
+      latency: latency,
+      serviceDetail: serviceDetail,
+      nearbyServices: nearbyServices,
+    );
+  }
+
+  /// Step 3: the verdict. Kept separate so it can be tested without network.
+  static DiagnosticVerdict verdictFor({
+    required String targetName,
+    required bool generalInternetOk,
+    required int latency,
+    required ServiceDetail? serviceDetail,
+    required List<ServiceSummary>? nearbyServices,
+  }) {
+    // Without outage data we can't say whose fault it is, so don't guess.
+    if (serviceDetail == null || nearbyServices == null) {
+      return DiagnosticVerdict(
+        type: DiagnosticVerdictType.cannotCheck,
+        headline: "Can't Check Right Now",
+        summary: generalInternetOk
+            ? "Your internet works ($latency ms), but Rollercoaster couldn't be reached to check for outages."
+            : "This phone can't reach the internet, so Rollercoaster can't check for outages near you.",
+        recommendedAction: generalInternetOk
+            ? 'Try again in a minute. Meanwhile, restarting the app or signing out and back in often fixes app-level problems.'
+            : 'Switch between Wi-Fi and cellular data to see which one is down. The Offline Emergency Guide has steps that work with no connection.',
+        color: const Color(0xFF94A3B8), // Slate
+        icon: Icons.help_outline_rounded,
+      );
+    }
+
+    final isServiceDown = serviceDetail.status.level != StatusLevel.ok;
+    final affectedIsps = nearbyServices.where((s) => s.level != StatusLevel.ok).toList();
+
     if (isServiceDown && generalInternetOk) {
       return DiagnosticVerdict(
         type: DiagnosticVerdictType.itsThem,
         headline: "It's Them!",
-        summary:
-            "Your home internet is working fast ($latency ms latency), but ${targetService.name} is currently experiencing a confirmed outage.",
+        summary: "Your internet is working ($latency ms), but $targetName has reported problems right now.",
         recommendedAction:
-            "You do not need to restart your router. The issue is on ${targetService.name}'s servers. We will track restoration for you.",
+            "Restarting your router probably won't help. The problem is most likely on $targetName's side. Turn on alerts to hear when it's fixed.",
         color: const Color(0xFFEF4444), // Red
         icon: Icons.cloud_off_rounded,
       );
-    } else if (!generalInternetOk && isIspDown) {
-      final ispName = affectedIsps.first.name;
+    } else if (!generalInternetOk && affectedIsps.isNotEmpty) {
+      final isp = affectedIsps.first;
       return DiagnosticVerdict(
         type: DiagnosticVerdictType.itsYourIsp,
-        headline: "It's Your ISP ($ispName)",
+        headline: "It's Your ISP (${isp.name})",
         summary:
-            "Your general internet connection failed, and $ispName has ${affectedIsps.first.current} reports in your area right now (${affectedIsps.first.ratio.toStringAsFixed(1)}x normal volume).",
+            "Your internet connection failed, and ${isp.name} has ${isp.current} reports in your area right now (${isp.ratio.toStringAsFixed(1)}x normal volume).",
         recommendedAction:
-            "This is a neighborhood provider outage. Switch your phone to cellular data or Personal Hotspot while crews work on restoration.",
+            "This looks like a provider outage near you. Switch your phone to cellular data or Personal Hotspot until it's fixed.",
         color: const Color(0xFFF97316), // Orange
         icon: Icons.wifi_off_rounded,
       );
-    } else if (!generalInternetOk && !isIspDown) {
+    } else if (!generalInternetOk) {
       return DiagnosticVerdict(
         type: DiagnosticVerdictType.localGlitch,
         headline: "Local Wi-Fi or Device Glitch",
-        summary:
-            "Your device cannot reach the internet, but no widespread ISP outages are detected in your area.",
+        summary: "Your device cannot reach the internet, but no widespread ISP outages are reported in your area.",
         recommendedAction:
             "Try toggling Airplane Mode, restarting your phone's Wi-Fi, or power-cycling your home router for 60 seconds.",
         color: const Color(0xFFF59E0B), // Amber
         icon: Icons.router_rounded,
       );
-    } else {
-      return DiagnosticVerdict(
-        type: DiagnosticVerdictType.allOperational,
-        headline: "Everything Looks Operational!",
-        summary:
-            "Your internet connection is fast ($latency ms), and ${targetService.name} is operating normally with no widespread disruptions.",
-        recommendedAction:
-            "If you are having trouble logging in, try clearing your browser cache, checking your account credentials, or restarting the app.",
-        color: const Color(0xFF10B981), // Emerald Green
-        icon: Icons.verified_rounded,
-      );
     }
+    return DiagnosticVerdict(
+      type: DiagnosticVerdictType.allOperational,
+      headline: "Everything Looks Operational!",
+      summary:
+          "Your internet connection works ($latency ms), and $targetName is operating normally with no widespread disruptions.",
+      recommendedAction:
+          "If you are having trouble logging in, try clearing your browser cache, checking your account credentials, or restarting the app.",
+      color: const Color(0xFF10B981), // Emerald Green
+      icon: Icons.verified_rounded,
+    );
   }
 }

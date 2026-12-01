@@ -1,0 +1,311 @@
+<title>Rollercoaster Explainer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a go-to-market explainer for partners, investors and the team
+   IDEA a live outage status board: the report curve is the coaster track, statuses are its stations
+   PICTURE a large report curve climbing like a lift hill past the Possible and Problems lines, with the moments Rollercoaster acts marked on it
+   COLOUR deep navy board, white ink, sky blue track, status green/amber/red reserved for status
+   TYPE Archivo expanded 800 for display + Archivo for text
+   LAYOUT laptop: title band across the top, curve full width beneath; phone: title, curve, then sections stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1426);--ink:light-dark(#0b1426,#e8eef7);--soft:light-dark(#4a5568,#a9b6c8);--rule:light-dark(#dfe5ee,#22314d);--panel:light-dark(#f3f6fa,#111d35);--navy:#0b1426;--sky:#38bdf8;--blue:light-dark(#1d5fd6,#5aa2ff);--ok:#0ca30c;--warn:#fab219;--bad:#d03b3b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--navy);color:#e8eef7;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.5rem)}
+.hero-top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 48px;align-items:end}
+h1{font-size:clamp(38px,6vw,64px);font-weight:800;font-stretch:118%;line-height:1.02;letter-spacing:-.02em;margin:0}
+.lede{font-size:clamp(17px,1.6vw,20px);color:#c4d0e2;margin:14px 0 0;max-width:36ch}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px}
+.fact{border-top:2px solid #2a3b5c;padding-top:8px}
+.fact b{display:block;font-size:28px;font-weight:800;font-stretch:112%;color:#fff;line-height:1.1;white-space:nowrap}
+.fact span{font-size:14px;color:#a9b6c8}
+.fig{position:relative;height:clamp(300px,36vw,440px);margin-top:28px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.cap{font-size:13px;color:#8fa0b9;margin-top:8px}
+h2{font-size:clamp(26px,3vw,36px);font-weight:800;font-stretch:112%;line-height:1.08;letter-spacing:-.02em;margin:0 0 12px}
+h3{font-size:18px;margin:0 0 6px;line-height:1.25}
+p{margin:0 0 12px}
+.muted{color:var(--soft)}
+.small{font-size:14px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 56px;align-items:start}
+.position{background:var(--panel);border-left:4px solid var(--sky);padding:20px 24px;font-size:clamp(18px,1.8vw,22px);line-height:1.45;margin:0}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.step{border-top:1px solid var(--rule);padding-top:16px}
+.step svg{display:block;width:100%;height:110px;margin-bottom:10px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media(max-width:860px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:18px}
+.card .when{font-size:14px;color:var(--soft);margin-bottom:8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--soft);font-weight:600}
+td:first-child{font-weight:600}
+.road{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin-top:8px}
+.stop{position:relative;padding:28px 14px 0 0}
+.stop::before{content:"";position:absolute;left:0;right:0;top:9px;height:4px;background:var(--rule)}
+.stop.done::before{background:var(--sky)}
+.stop::after{content:"";position:absolute;left:0;top:2px;width:18px;height:18px;border-radius:50%;background:var(--bg);border:4px solid var(--rule)}
+.stop.done::after{border-color:var(--sky);background:var(--sky)}
+.stop.now::after{border-color:var(--sky)}
+.stop h3{font-size:16px}
+.stop p{font-size:14px;color:var(--soft)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;border-radius:99px;padding:2px 10px}
+.pill i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.p-ok{background:color-mix(in srgb,var(--ok) 15%,transparent)}.p-ok i{background:var(--ok)}
+.p-warn{background:color-mix(in srgb,var(--warn) 22%,transparent)}.p-warn i{background:var(--warn)}
+.p-bad{background:color-mix(in srgb,var(--bad) 15%,transparent)}.p-bad i{background:var(--bad)}
+.list{margin:0;padding-left:20px}
+.list li{margin-bottom:8px}
+.asks{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:16px}
+.ask{border:1px solid var(--rule);border-radius:10px;padding:16px}
+.ask b{display:block;margin-bottom:4px}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--soft)}
+@media(max-width:860px){.hero-top,.two{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.road{grid-template-columns:minmax(0,1fr)}.stop{padding:0 0 18px 34px}.stop::before{left:7px;right:auto;top:0;bottom:0;width:4px;height:auto}.stop::after{top:2px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--soft);font-weight:400}.stack td:first-child::before{content:none}}
+</style>
+
+<header class="band hero">
+  <div class="wrap">
+    <div class="hero-top">
+      <div>
+        <h1>Is it down, or is it me?</h1>
+        <p class="lede">Rollercoaster gives one clear answer for internet, mobile, streaming, gaming, banking and power outages near you, then tells you what to do about it.</p>
+      </div>
+      <div class="facts">
+        <div class="fact"><b>51</b><span>services in 9 categories</span></div>
+        <div class="fact"><b>3</b><span>statuses, each with its reasons</span></div>
+        <div class="fact"><b>15 mi</b><span>"near you" radius by ZIP</span></div>
+        <div class="fact"><b>iOS + web</b><span>iOS in TestFlight beta</span></div>
+      </div>
+    </div>
+    <div class="fig" id="curve" role="img" aria-label="Example: a 24-hour report curve for an internet provider near one ZIP code. Reports stay near normal, then climb past the Possible problems line and the Problems line, peak, and fall back to normal. Rollercoaster's actions are marked along the curve."></div>
+    <div class="cap">Example outage, illustrative numbers. The curve is how Rollercoaster sees an outage: reports against what's normal for that place and hour.</div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap two">
+    <div>
+      <h2>The pitch in one paragraph</h2>
+      <p class="position">For people whose work, school and home run on a connection, Rollercoaster is the outage app that tells you whether the problem is you, your provider or the service, near your address, and what to do next. Outage trackers stop at "it's down." Rollercoaster continues to the fix, the ETA and the bill credit.</p>
+    </div>
+    <div>
+      <h2>Why now</h2>
+      <p>When the internet drops, people open five tabs: Downdetector, OutageNow, GeoBlackout, FiberFinder and their provider's site. Each uses different words and different precision, and none answers the questions people actually have:</p>
+      <ul class="list">
+        <li><b>Is it just me?</b> Most trackers show a city or state, not your street.</li>
+        <li><b>Whose fault is it?</b> Your Wi-Fi, your provider, or the app itself?</li>
+        <li><b>When will it be back, and what do I do now?</b></li>
+        <li><b>Can I get money back?</b> Providers give credits, but only if you ask.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="muted" style="max-width:62ch">Three stages, each visible to the user. Nothing is a black box: every status shows which sources are behind it and why.</p>
+    <div class="steps">
+      <div class="step">
+        <svg viewBox="0 0 300 110" aria-hidden="true">
+          <g fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round">
+            <path d="M20 30 C90 30 110 55 150 55"/><path d="M20 55 H150"/><path d="M20 80 C90 80 110 55 150 55"/>
+          </g>
+          <circle cx="20" cy="30" r="9" fill="var(--sky)"/><circle cx="20" cy="55" r="9" fill="var(--sky)"/><circle cx="20" cy="80" r="9" fill="var(--sky)"/>
+          <rect x="150" y="40" width="130" height="30" rx="15" fill="var(--blue)"/>
+          <text x="215" y="60" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">signals</text>
+        </svg>
+        <h3>1. Gather signals</h3>
+        <p class="small">User reports with one tap, the providers' own status pages, and National Weather Service warnings. Licensed feeds from outage trackers plug in as agreements are signed.</p>
+      </div>
+      <div class="step">
+        <svg viewBox="0 0 300 110" aria-hidden="true">
+          <rect x="20" y="16" width="260" height="22" rx="11" fill="color-mix(in srgb,var(--ok) 18%,transparent)"/><circle cx="36" cy="27" r="6" fill="var(--ok)"/><text x="50" y="32" font-size="13" fill="var(--ink)">No problems</text>
+          <rect x="20" y="44" width="260" height="22" rx="11" fill="color-mix(in srgb,var(--warn) 24%,transparent)"/><circle cx="36" cy="55" r="6" fill="var(--warn)"/><text x="50" y="60" font-size="13" fill="var(--ink)">Possible problems: 2× normal</text>
+          <rect x="20" y="72" width="260" height="22" rx="11" fill="color-mix(in srgb,var(--bad) 18%,transparent)"/><circle cx="36" cy="83" r="6" fill="var(--bad)"/><text x="50" y="88" font-size="13" fill="var(--ink)">Problems: 5× or sources agree</text>
+        </svg>
+        <h3>2. One status, explained</h3>
+        <p class="small">"Normal" is learned per service, area and hour of the week, so a busy evening isn't an outage. Spikes must be statistically real, and a provider's own confirmation counts most.</p>
+      </div>
+      <div class="step">
+        <svg viewBox="0 0 300 110" aria-hidden="true">
+          <g font-size="13" font-weight="600">
+            <rect x="20" y="12" width="120" height="40" rx="8" fill="var(--bg)" stroke="var(--rule)"/><text x="80" y="37" text-anchor="middle" fill="var(--ink)">It's them</text>
+            <rect x="160" y="12" width="120" height="40" rx="8" fill="var(--bg)" stroke="var(--rule)"/><text x="220" y="37" text-anchor="middle" fill="var(--ink)">Alert me</text>
+            <rect x="20" y="60" width="120" height="40" rx="8" fill="var(--bg)" stroke="var(--rule)"/><text x="80" y="85" text-anchor="middle" fill="var(--ink)">Use hotspot</text>
+            <rect x="160" y="60" width="120" height="40" rx="8" fill="var(--blue)"/><text x="220" y="85" text-anchor="middle" fill="#fff">Claim $ credit</text>
+          </g>
+        </svg>
+        <h3>3. The next step</h3>
+        <p class="small">A diagnosis of whose fault it is, alerts when it starts and ends, offline help when you have no data, and a prorated bill-credit letter after.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>What makes it different</h2>
+    <div class="cards">
+      <div class="card"><div class="when">When the Wi-Fi drops</div><h3>"Is It Me or Them?"</h3><p class="small">Three checks in a few seconds: your connection, the service, and your local provider. Verdict: it's them, it's your provider, or it's your setup.</p></div>
+      <div class="card"><div class="when">After the outage</div><h3>Bill credit claimer</h3><p class="small">Works out a prorated credit from the outage length and your bill, and drafts the request to paste into your provider's chat.</p></div>
+      <div class="card"><div class="when">With no data at all</div><h3>Built for the bad moment</h3><p class="small">Last known status cached on the phone, and an emergency guide with hotspot steps that works with no connection.</p></div>
+      <div class="card"><div class="when">For more than one address</div><h3>Watchlist</h3><p class="small">Home, office, parents' house: switch between saved places in one tap and see each one's providers.</p></div>
+      <div class="card"><div class="when">Every status</div><h3>Shows its working</h3><p class="small">"3 of 6 sources report issues. Spectrum confirmed. Estimated fix 6:15 PM." Confidence score and reasons, not just a colour.</p></div>
+      <div class="card"><div class="when">During storms</div><h3>Weather context</h3><p class="small">Tornado, ice storm, hurricane and flood warnings shown beside the status, so people know why and how long it may last.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="wrap">
+    <h2>Who it's for, and the moment they need it</h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Who</th><th>Their moment</th><th>What wins them</th></tr></thead>
+        <tbody>
+          <tr><td>Remote workers</td><td data-l="Moment">Call in 10 minutes, Wi-Fi just died</td><td data-l="Wins">Diagnoser, then hotspot steps</td></tr>
+          <tr><td>Gamers and streamers</td><td data-l="Moment">Can't log in: game or internet?</td><td data-l="Wins">Platform pages, "It's them" verdict</td></tr>
+          <tr><td>Small businesses</td><td data-l="Moment">Card reader offline at the register</td><td data-l="Wins">Watchlist for each site, alerts, credit claims</td></tr>
+          <tr><td>Households</td><td data-l="Moment">Parents' internet is out again</td><td data-l="Wins">Watchlist, alerts for their address</td></tr>
+          <tr><td>Anyone in a storm</td><td data-l="Moment">Power and cable down, phone on 1 bar</td><td data-l="Wins">Offline guide, weather context, cached status</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap two">
+    <div>
+      <h2>Getting to market</h2>
+      <p>Outage traffic comes in waves: millions search "is it down" during a big outage, then leave. The plan is to be the answer they find, and give them reasons to stay.</p>
+      <ul class="list">
+        <li><b>Search first.</b> A page for every service and state, built to rank for "is [provider] down" and "[provider] outage [state]".</li>
+        <li><b>Metro-by-metro beta.</b> Seed 2–3 metro areas so local reports are dense enough to detect provider outages without paid data.</li>
+        <li><b>Hooks people share.</b> The diagnoser verdict and the credit claimer are useful on their own and travel by word of mouth.</li>
+        <li><b>Show up during big outages.</b> Fast, honest updates while it's happening earn the bookmark and the app install.</li>
+        <li><b>App Store.</b> iOS first (in TestFlight now), Android to follow.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>How it makes money</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Stream</th><th>Fit</th></tr></thead>
+          <tbody>
+            <tr><td>Affiliate referrals</td><td>Backup internet and provider switching, offered at the moment of an outage</td></tr>
+            <tr><td>Premium, ~$3–5/mo</td><td>Unlimited places, SMS alerts, no ads, full outage history for credits</td></tr>
+            <tr><td>Business tier</td><td>Multi-site monitoring, team alerts, API</td></tr>
+            <tr><td>Display ads</td><td>On high-traffic service pages, never next to the status</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">No revenue yet. Pricing is a working assumption.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="wrap">
+    <h2>Where it stands</h2>
+    <div class="road">
+      <div class="stop done"><h3>Product spec</h3><p>Status model, sources, features, risks.</p></div>
+      <div class="stop done"><h3>Web app</h3><p>Status, map, service and state pages, reporting, alerts.</p></div>
+      <div class="stop done"><h3>iOS beta</h3><p>In TestFlight with diagnoser, watchlist, credit claimer.</p></div>
+      <div class="stop now"><h3>Launch readiness</h3><p>Real-data mode, saved history, push and email alerts, legal.</p></div>
+      <div class="stop"><h3>Metro beta, then launch</h3><p>Seed reports, tune detection, App Store.</p></div>
+    </div>
+    <p class="small muted" style="margin-top:18px">Live today: user reports, official status pages for apps and platforms, and weather warnings. Internet and mobile providers don't publish open status feeds, so their status depends on user reports until licensed data is in place. Public launch waits for real data rather than a demo.</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>What would speed it up</h2>
+    <div class="asks">
+      <div class="ask"><b>Data partners</b><span class="small muted">Outage trackers (GeoBlackout, OutageNow, Downdetector) open to a feed at early-stage pricing.</span></div>
+      <div class="ask"><b>Beta metros</b><span class="small muted">Communities, landlords or co-working spaces in 2–3 cities to seed local reports.</span></div>
+      <div class="ask"><b>Affiliate partners</b><span class="small muted">5G home internet and mobile hotspot providers for the backup-connection offer.</span></div>
+    </div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">Rollercoaster by Traders Edge Group. Independent, and not affiliated with any provider named here; names are used only to describe their service.</div>
+</footer>
+
+<script>
+{
+  const box = document.getElementById("curve");
+  // Illustrative 24 h of reports per 15 min for one provider near one ZIP: quiet, then an outage.
+  const N = 96, base = [], rep = [];
+  let s = 7;
+  const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) {
+    const h = (i / 4 + 14) % 24;
+    const b = 2 + 2.4 * Math.max(0, Math.sin((h - 6) / 24 * 2 * Math.PI)) + (h > 17 && h < 23 ? 1.4 : 0);
+    base.push(b);
+    let r = b * (0.7 + rnd() * 0.6);
+    if (i >= 56 && i < 86) {
+      const k = i - 56;
+      r = k < 8 ? b + (k + 1) ** 2 * 1.05 : b + Math.max(0, 68 - (k - 7) * 3.1);
+    }
+    rep.push(r);
+  }
+  const marks = [
+    { i: 58, t: "First reports nearby" },
+    { i: 60, t: "Possible problems" },
+    { i: 63, t: "Provider confirms, alert sent" },
+    { i: 84, t: "Back to normal, credit ready" },
+  ];
+  const draw = () => {
+    const W = box.clientWidth, H = box.clientHeight;
+    const m = { l: 34, r: 12, t: 96, b: 28 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const max = 80;
+    const x = (i) => m.l + (i / (N - 1)) * iw;
+    const y = (v) => m.t + ih - (Math.min(v, max) / max) * ih;
+    const path = (arr, f = (v) => v) => arr.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(f(v)).toFixed(1)}`).join("");
+    const lineAt = (mult, label, col) => {
+      const p = path(base, (v) => v * mult);
+      const yy = y(base[N - 1] * mult);
+      return `<path d="${p}" fill="none" stroke="${col}" stroke-width="1.5" stroke-dasharray="5 4"/>` +
+        (W > 520 ? `<text x="${m.l + 6}" y="${y(base[2] * mult) - 6}" font-size="13" fill="${col}">${label}</text>` : "");
+    };
+    const area = path(rep) + `L${x(N - 1)},${y(0)}L${x(0)},${y(0)}Z`;
+    const small = W < 620;
+    const shown = small ? marks.filter((_, k) => k !== 1) : marks;
+    const ticks = [0, 24, 48, 72, N - 1].filter((_, k) => !small || k % 2 === 0 || k === 4);
+    const tlabel = (i) => i === N - 1 ? "Now" : `${((i / 4 + 14) % 24 | 0) % 12 || 12} ${((i / 4 + 14) % 24) >= 12 ? "PM" : "AM"}`;
+    box.innerHTML = `<svg width="${W}" height="${H}">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".45"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs>
+      <path d="${path(base, (v) => v * 2)}L${x(N - 1)},${y(0)}L${x(0)},${y(0)}Z" fill="#0ca30c" fill-opacity=".10"/>
+      ${lineAt(2, "Possible problems: 2× normal", "#fab219")}
+      ${lineAt(5, "Problems: 5× normal", "#ff6b6b")}
+      <path d="${area}" fill="url(#g)"/>
+      <path d="${path(rep)}" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      <line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="#2a3b5c"/>
+      ${ticks.map((i) => `<text x="${x(i)}" y="${H - 6}" font-size="13" fill="#8fa0b9" text-anchor="${i === 0 ? "start" : i === N - 1 ? "end" : "middle"}">${tlabel(i)}</text>`).join("")}
+      ${shown.map((mk, k) => {
+        const px = x(mk.i), py = y(rep[mk.i]);
+        const ly = 16 + k * 20;
+        const anchor = px > W * 0.72 ? "end" : "start";
+        const tx = anchor === "end" ? px + 4 : px - 4;
+        return `<line x1="${px}" x2="${px}" y1="${ly + 4}" y2="${py - 7}" stroke="#5b6f92" stroke-width="1"/>
+          <circle cx="${px}" cy="${py}" r="5.5" fill="#0b1426" stroke="#fff" stroke-width="2.5"/>
+          <text x="${tx}" y="${ly}" font-size="13" font-weight="600" fill="#e8eef7" text-anchor="${anchor}" style="paint-order:stroke;stroke:#0b1426;stroke-width:4px">${mk.t}</text>`;
+      }).join("")}
+    </svg>`;
+  };
+  const ro = new ResizeObserver(draw);
+  ro.observe(box);
+}
+</script>

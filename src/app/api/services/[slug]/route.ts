@@ -13,7 +13,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ slug: string }>
   const scope = scopeFrom(new URL(req.url).searchParams);
   if (typeof scope === "string") return error(scope);
 
-  const engine = getEngine();
+  const engine = (await getEngine());
   const now = Date.now();
   return json({
     service,

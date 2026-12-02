@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   if (slug && !getService(slug)) return error("Unknown service.");
   const minutes = Number(p.get("minutes") ?? 60);
   if (!WINDOWS.has(minutes)) return error("minutes must be 60, 360 or 1440.");
-  const engine = getEngine();
+  const engine = (await getEngine());
   const category = p.get("category") || undefined;
   return json({
     cells: engine.mapCells({ slug, category, minutes }, Date.now()),

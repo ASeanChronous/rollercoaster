@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Draft v0.4 |
 | **Owner** | Sean (Traders Edge Group) |
-| **Last updated** | 2026-12-01 (v0.4: rewritten against the app as built; iOS blockers A–E fixed) |
+| **Last updated** | 2026-12-02 (v0.4: rewritten against the app as built; blockers A–G fixed, H code-complete) |
 | **Product** | Web app (Next.js) and iOS app (Flutter, in TestFlight). Android, macOS, Windows, Linux and web targets are scaffolded in the Flutter project but not released. |
 
 ---
@@ -101,7 +101,7 @@ Status key: ✅ built · 🟡 partial or has a known gap · ⬜ not started. Pri
 | Outage map: red dots, state layer, filters (§6.3) | P0 | ✅ | ✅ plus zoom detail and weather overlay |
 | Location: ZIP, state, GPS (§6.4) | P0 | ✅ | 🟡 ZIP and state only, no GPS |
 | Overview by provider with category filters (§6.5) | P0 | ✅ | ✅ |
-| Alerts (§6.6) | P0 | 🟡 email logged not sent; browser alerts only while a tab is open | ⬜ no push notifications |
+| Alerts (§6.6) | P0 | ✅ email (confirmed) and web push | ⬜ no push notifications |
 | Crowd reporting with anti-abuse (§6.7) | P0 | ✅ | ✅ queued while offline, sent on reconnect |
 | Troubleshooting (§6.8) | P0 | ✅ | ✅ |
 | "Is It Me or Them?" diagnoser (§6.9) | P1 | 🟡 "probably not you" message only | ✅ |
@@ -147,7 +147,8 @@ Home screen with services sorted by severity, report counts, sparklines, "near m
 
 ### 6.6 Alerts (P0) 🟡
 - **Built (web):** subscribe by ZIP to any set of services, at "possible or worse" or "confirmed only". Each incident is one alert thread: opened, escalated and resolved (with duration). Delivered to the browser while a Rollercoaster tab is open, and to email.
-- **Gaps:** email is written to the server log, not sent. No background web push, no iOS push, no SMS. Subscriptions are lost on restart. The iOS watchlist isn't connected to alerts. The unsubscribe link in alert emails doesn't work without the subscription's secret token.
+- **Built (2026-12-02):** real email via Resend, sent only after the address is confirmed, with a working unsubscribe link and one-click unsubscribe header; web push that works with the browser closed; subscriptions and alert state saved in Postgres.
+- **Gaps:** no iOS push, no SMS. The iOS watchlist isn't connected to alerts.
 
 ### 6.7 Crowd reporting (P0) ✅ web · 🟡 iOS
 One-tap report with problem type, ZIP and optional comment. Anti-abuse: one report per device per service per 10 minutes, 12 per IP per hour, first-time reporters weighted 0.6, bursts from one network block weighted 0.1, profanity masked. The client IP is taken only from headers our own host sets, so it can't be faked to dodge limits.
@@ -202,11 +203,11 @@ Ordered by severity. A–E (trust failures in the iOS app) were fixed on 2026-12
 | C | ~~Credit letters for outages that didn't happen~~ **Fixed.** Real recorded outages or user-entered times; truthful letter. | iOS + `/api/history` | Tested |
 | D | ~~Unverified carrier short codes~~ **Fixed.** Only codes documented by the provider remain; unverified support phone numbers removed. | iOS | Re-verify before adding codes |
 | E | ~~SMS report with no recipient~~ **Fixed.** Removed until an SMS number and inbound handler exist. | iOS | — |
-| F | **Data is lost on every restart or deploy** (reports, alerts, baselines). | Web server `Store` | Postgres (Fly Postgres, Neon or Supabase). |
-| G | **No real alerts delivery**: email logged only, no push. | Web + iOS | Email provider (Resend/Postmark) with confirm-your-email step; web push; iOS push (APNs). |
-| H | **Map tile licensing.** OSM's public server forbids heavy use; Esri's and CARTO's basemaps generally require an account or commercial terms; the iOS app sends the CARTO key in a way CARTO doesn't use. | Web + iOS | Pick one commercial provider with a key restricted to our domain and app; apply it to both. |
+| F | ~~Data lost on every restart~~ **Fixed 2026-12-02.** Postgres write-through with reload on boot: reports (90 days), outage history (400 days), subscriptions and alert state, sent alerts (30 days), learned baselines. Demo data is never saved. | Web server | Restart test in `tests/persistence.test.ts` |
+| G | ~~No real alerts delivery~~ **Fixed (web).** Email via Resend with confirm-your-address and one-click unsubscribe (RFC 8058); web push via VAPID with a service worker; sign-up rate limits; tokens stored hashed. **Still open:** iOS push (needs an APNs key and an app plugin). | Web server | `tests/alerts.test.ts`; confirm/unsubscribe checked in a browser |
+| H | ~~Map tile licensing~~ **Code fixed.** One runtime setting (`MAP_TILE_URL`) drives web and iOS; iOS shows tile attribution; health check flags the OSM fallback. **Still open:** choose a provider and get a key (your decision). | Web + iOS | Tested |
 | I | **No real internet-provider data** until enough users report, or licensed data is affordable. | Data | §5; launch with app/platform coverage strong and grow reports via search. |
-| J | **Production deploy unconfirmed.** iOS defaults to `rollercoaster-outages.fly.dev`; that deploy isn't verified, and the web app is still in demo mode. | Ops | Deploy, verify `/api/health`, set real-mode configuration. |
+| J | **Production deploy.** Now a checklist (README "Deploy"): attach Postgres, set secrets, deploy; `/api/health` reports each production setting as OK or to-do. Not yet run against your Fly account. | Ops | Your Fly account |
 | K | **Legal review**: privacy policy (and App Store privacy label), terms, provider-name use, the claim letter's wording. | Legal | Before public launch or App Store review. |
 
 Housekeeping: the repository's default branch is the development branch `claude/upbeat-einstein-1cs7ak` (create `main`); the Flutter project description still reads "A new Flutter project"; there are no automated tests for the mobile app beyond a startup test.
@@ -245,7 +246,7 @@ Note: any of these makes the site commercial, which rules out non-commercial dat
 | **0 – Foundations** | PRD, service registry, detection engine, source adapters, simulator | ✅ Done |
 | **1 – MVP build** | Web P0 features; Fly.io deploy setup; official status pages; NWS weather | ✅ Done (deploy unverified) |
 | **1b – iOS** | Flutter app, diagnoser, watchlist, credit claimer, weather overlay, offline guide; TestFlight | ✅ In TestFlight |
-| **2 – Launch readiness** | ✅ Blockers A–E fixed. Database (F); email + push alerts (G); map tile license (H); server-side app checks (§5.3); production deploy (J); legal (K) | ⬜ Next |
+| **2 – Launch readiness** | ✅ Blockers A–G fixed (iOS push open); H needs a tile key. Database (F); email + push alerts (G); map tile license (H); server-side app checks (§5.3); production deploy (J); legal (K) | ⬜ Next |
 | **3 – Private beta** | Real mode on; invite users in 2–3 metro areas to seed reports; tune thresholds on real data | ⬜ |
 | **4 – Public launch** | Web + App Store; search-optimized service and state pages; diagnoser on web | ⬜ |
 | **5 – Grow** | Licensed data when affordable; backup-ISP affiliate; reliability scores; widgets/API; Android | ⬜ |

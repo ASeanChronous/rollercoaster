@@ -510,6 +510,11 @@ class _MapScreenState extends State<MapScreen> {
                   );
                 },
               ),
+              // Tile providers require their attribution to be shown.
+              SimpleAttributionWidget(
+                source: Text(context.watch<AppState>().mapAttribution, style: const TextStyle(fontSize: 10)),
+                alignment: Alignment.bottomLeft,
+              ),
 
               // CircleLayer for High-LOD Outage Cells (Heat halos)
               if (_mode == 'cells')

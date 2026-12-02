@@ -39,32 +39,41 @@ class StorageService {
 
   String get deviceId => _prefs.getString(_keyDeviceId) ?? 'anonymous-device';
 
-  String get mapProvider => _prefs.getString(_keyMapProvider) ?? 'esri';
+  /// 'server' (default) follows the tile provider the Rollercoaster server
+  /// configures; anything else is the user's own choice in Settings.
+  String get mapProvider => _prefs.getString(_keyMapProvider) ?? 'server';
   Future<void> setMapProvider(String provider) async => await _prefs.setString(_keyMapProvider, provider);
 
   String get mapApiKey => _prefs.getString(_keyMapApiKey) ?? '';
   Future<void> setMapApiKey(String key) async => await _prefs.setString(_keyMapApiKey, key);
 
-  String get mapTileUrl {
-    final key = mapApiKey.trim();
-    final provider = mapProvider;
+  static const String esriUrl =
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+  static const String esriAttribution = 'Esri, HERE, Garmin, © OpenStreetMap contributors';
 
-    if (provider == 'cartodb') {
-      if (key.isNotEmpty) {
-        return 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png?api_key=$key';
-      }
-      // If CartoDB is selected but no key is provided, fall back to Esri Dark Gray Canvas
-      // to avoid showing CARTO's "API KEY REQUIRED" watermark!
-      return 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-    } else if (provider == 'maptiler' && key.isNotEmpty) {
-      return 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=$key';
-    } else if (provider == 'mapbox' && key.isNotEmpty) {
-      return 'https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/{z}/{x}/{y}?access_token=$key';
-    } else if (provider == 'osm') {
-      return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  /// The user's own tile choice, or null to use the server's.
+  ({String url, String attribution})? get userTiles {
+    final key = mapApiKey.trim();
+    switch (mapProvider) {
+      case 'cartodb':
+        return key.isEmpty
+            ? null
+            : (url: 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png?api_key=$key', attribution: '© CARTO © OpenStreetMap contributors');
+      case 'maptiler':
+        return key.isEmpty
+            ? null
+            : (url: 'https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=$key', attribution: '© MapTiler © OpenStreetMap contributors');
+      case 'mapbox':
+        return key.isEmpty
+            ? null
+            : (url: 'https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/{z}/{x}/{y}?access_token=$key', attribution: '© Mapbox © OpenStreetMap contributors');
+      case 'osm':
+        return (url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors');
+      case 'esri':
+        return (url: esriUrl, attribution: esriAttribution);
+      default:
+        return null;
     }
-    // Default provider: Esri Dark Gray Canvas (Clean, fast, high contrast, 100% free with no watermark or API key)
-    return 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
   }
 
   String? get savedZip => _prefs.getString(_keyZip);

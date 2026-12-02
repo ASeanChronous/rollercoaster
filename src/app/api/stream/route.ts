@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * for the subscriptions named in ?subs=id1,id2.
  */
 export async function GET(req: Request) {
-  const engine = getEngine();
+  const engine = (await getEngine());
   const subs = new Set((new URL(req.url).searchParams.get("subs") ?? "").split(",").filter(Boolean).slice(0, 20));
   const encoder = new TextEncoder();
   let cleanup = () => {};

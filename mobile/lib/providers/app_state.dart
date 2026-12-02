@@ -29,6 +29,7 @@ class AppState extends ChangeNotifier {
           deviceId: storage.deviceId,
         );
     loadServices();
+    loadConfig();
   }
 
   String get selectedCategory => _selectedCategory;
@@ -113,7 +114,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get mapTileUrl => storage.mapTileUrl;
+  ({String url, String attribution})? _serverTiles;
+
+  /// The user's own provider if they chose one, else the server's, else Esri.
+  String get mapTileUrl => storage.userTiles?.url ?? _serverTiles?.url ?? StorageService.esriUrl;
+  String get mapAttribution => storage.userTiles?.attribution ?? _serverTiles?.attribution ?? StorageService.esriAttribution;
+
+  Future<void> loadConfig() async {
+    try {
+      _serverTiles = await api.getMapTiles();
+      notifyListeners();
+    } on ApiException {
+      // Keep the previous or fallback tiles.
+    }
+  }
 
   Future<void> updateMapSettings(String provider, String apiKey) async {
     await storage.setMapProvider(provider);
@@ -125,6 +139,7 @@ class AppState extends ChangeNotifier {
     storage.setBaseUrl(newUrl);
     api = ApiService(baseUrl: newUrl, deviceId: storage.deviceId);
     loadServices();
+    loadConfig();
   }
 
   Future<void> loadServices() async {

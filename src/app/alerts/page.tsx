@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useLive, type SavedSub } from "@/components/LiveProvider";
+import { subscribeToPush } from "@/components/push";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getService, SERVICES } from "@/lib/services";
 import { CATEGORY_LABEL, type Category, type StatusLevel } from "@/lib/types";
@@ -26,6 +27,14 @@ function Alerts() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [config, setConfig] = useState<{ push: { vapidPublicKey: string } | null; email: boolean } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then(setConfig)
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (location && !zip) setZip(location.zip);
@@ -48,20 +57,27 @@ function Alerts() {
     e.preventDefault();
     setErr(null);
     setOk(null);
-    if (browser && typeof Notification !== "undefined" && Notification.permission === "default") {
-      await Notification.requestPermission().catch(() => undefined);
-    }
     setBusy(true);
     try {
+      // Push reaches this browser even when Rollercoaster is closed; otherwise fall back to open-tab notifications.
+      const push = browser ? await subscribeToPush(config?.push?.vapidPublicKey) : null;
+      if (browser && !push && typeof Notification !== "undefined" && Notification.permission === "default") {
+        await Notification.requestPermission().catch(() => undefined);
+      }
       const r = await fetch("/api/alerts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ zip, services: [...selected], email, browser, minLevel }),
+        body: JSON.stringify({ zip, services: [...selected], email, browser, minLevel, ...(push ? { push } : {}) }),
       });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error);
       addSub({ id: body.id, token: body.token, zip: body.zip, services: body.services });
-      setOk(`Alerts are on for ${body.services.length} service${body.services.length > 1 ? "s" : ""} near ${body.zip}.`);
+      const n = `${body.services.length} service${body.services.length > 1 ? "s" : ""}`;
+      setOk(
+        body.email
+          ? `Alerts are on for ${n} near ${body.zip}. We sent a confirmation link to ${body.email}; email alerts start once you click it.`
+          : `Alerts are on for ${n} near ${body.zip}.`,
+      );
       setSelected(new Set());
     } catch (e) {
       setErr((e as Error).message);
@@ -100,7 +116,7 @@ function Alerts() {
         </div>
         <label className="row small" style={{ gap: 8 }}>
           <input type="checkbox" checked={browser} onChange={(e) => setBrowser(e.target.checked)} />
-          Browser notifications while Rollercoaster is open in a tab
+          {config?.push ? "Browser notifications, even when Rollercoaster isn't open" : "Browser notifications while Rollercoaster is open in a tab"}
         </label>
 
         <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
@@ -128,7 +144,7 @@ function Alerts() {
         {err && <div className="error" role="alert">{err}</div>}
         {ok && <div className="success" role="status">{ok}</div>}
         <div className="row">
-          <span className="tiny">Email delivery runs in development mode: messages are logged on the server, not sent.</span>
+          {config && !config.email && <span className="tiny">This server has no email provider set up yet, so emails are logged, not sent.</span>}
           <span className="spacer" />
           <button className="btn btn-primary" disabled={busy || selected.size === 0 || zip.length !== 5}>
             Turn on alerts
@@ -156,6 +172,7 @@ interface Msg {
 function SubCard({ sub, onRemove }: { sub: SavedSub; onRemove: () => void }) {
   const { tick } = useLive();
   const [messages, setMessages] = useState<Msg[] | null>(null);
+  const [info, setInfo] = useState<{ email?: string; emailConfirmed: boolean; push: boolean } | null>(null);
   const [gone, setGone] = useState(false);
 
   useEffect(() => {
@@ -164,6 +181,7 @@ function SubCard({ sub, onRemove }: { sub: SavedSub; onRemove: () => void }) {
         if (r.status === 404) return setGone(true);
         const body = await r.json();
         setMessages(body.messages);
+        setInfo({ email: body.email, emailConfirmed: body.emailConfirmed, push: body.push });
       })
       .catch(() => undefined);
   }, [sub.id, sub.token, tick]);
@@ -179,6 +197,16 @@ function SubCard({ sub, onRemove }: { sub: SavedSub; onRemove: () => void }) {
         <div>
           <strong>Near {sub.zip}</strong>
           <div className="small muted">{sub.services.map((s) => getService(s)?.name ?? s).join(", ")}</div>
+          {info && (
+            <div className="tiny">
+              {[
+                info.push ? "Push on" : null,
+                info.email ? (info.emailConfirmed ? `Email to ${info.email}` : `Email to ${info.email} (waiting for you to confirm)`) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Notifications while Rollercoaster is open"}
+            </div>
+          )}
         </div>
         <span className="spacer" />
         <button className="btn btn-sm" onClick={remove}>
@@ -186,7 +214,7 @@ function SubCard({ sub, onRemove }: { sub: SavedSub; onRemove: () => void }) {
         </button>
       </div>
       {gone ? (
-        <p className="small muted">This alert is no longer on the server (the demo server restarted). Remove it and set it up again.</p>
+        <p className="small muted">This alert no longer exists (it may have been turned off from an email link). Remove it and set it up again if you still want it.</p>
       ) : messages && messages.length > 0 ? (
         <ul className="tips" style={{ listStyle: "none", padding: 0 }}>
           {messages.slice(0, 10).map((m) => (

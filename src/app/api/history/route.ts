@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   if (!state || !getState(state)) return error("Pass a zip or state.");
 
   const now = Date.now();
-  const incidents = getEngine()
+  const incidents = (await getEngine())
     .history({}, now - 48 * HOUR)
     .filter((i) => i.area === state || i.area === "US")
     .flatMap((i) => {

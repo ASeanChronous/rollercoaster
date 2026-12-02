@@ -226,6 +226,32 @@ void main() {
     });
   });
 
+  group('Map tiles', () {
+    test("use the server's provider by default, and the user's own choice when set", () async {
+      final storage = await freshStorage();
+      final state = AppState(storage: storage, apiOverride: apiWith((req) async {
+        if (req.url.path == '/api/config') {
+          return http.Response(jsonEncode({'tiles': {'url': 'https://tiles.example/{z}/{x}/{y}.png', 'attribution': '&copy; <a href="https://x">Example</a> &amp; friends'}}), 200);
+        }
+        return http.Response(jsonEncode({'services': [], 'alerts': []}), 200);
+      }));
+      await state.loadConfig();
+      expect(state.mapTileUrl, 'https://tiles.example/{z}/{x}/{y}.png');
+      expect(state.mapAttribution, '© Example & friends');
+
+      await state.updateMapSettings('osm', '');
+      expect(state.mapTileUrl, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+      expect(state.mapAttribution, contains('OpenStreetMap'));
+    });
+
+    test('fall back to Esri, with attribution, when the server is unreachable', () async {
+      final state = AppState(storage: await freshStorage(), apiOverride: offline);
+      await state.loadConfig();
+      expect(state.mapTileUrl, StorageService.esriUrl);
+      expect(state.mapAttribution, isNotEmpty);
+    });
+  });
+
   group('Service catalog', () {
     test('matches the server registry, so offline reports use valid IDs', () {
       final ts = File('../src/lib/services.ts').readAsStringSync();

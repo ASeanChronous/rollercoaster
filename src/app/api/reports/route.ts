@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     return error("Invalid JSON.");
   }
   const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : "");
-  const result = getEngine().report(
+  const result = (await getEngine()).report(
     {
       serviceSlug: str("service"),
       zip: str("zip").trim(),

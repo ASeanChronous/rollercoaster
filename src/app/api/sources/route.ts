@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 /** Which data sources are live, and why the others are off. */
 export async function GET() {
-  const engine = getEngine();
+  const engine = (await getEngine());
   return json({
     demo: engine.demo,
     sources: engine.adapters.map((a) => ({

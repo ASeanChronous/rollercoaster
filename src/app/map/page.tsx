@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLive, useLiveJson } from "@/components/LiveProvider";
 import type { Cell, StateLevel } from "@/components/OutageMap";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -31,6 +31,13 @@ export default function MapPage() {
   if (service) qs.set("service", service);
   else if (category) qs.set("category", category);
   const { data, error } = useLiveJson<{ cells: Cell[]; states: StateLevel[] }>(`/api/map?${qs}`);
+  const [tiles, setTiles] = useState<{ url: string; attribution: string } | null>(null);
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((c) => setTiles(c.tiles))
+      .catch(() => setTiles({ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "&copy; OpenStreetMap contributors" }));
+  }, []);
 
   const affected = (data?.states ?? []).filter((s) => s.level !== "ok").sort((a, b) => b.problems - a.problems || b.possible - a.possible);
   const center: [number, number] = location?.lat && location.lng ? [location.lat, location.lng] : [39.5, -98.35];
@@ -87,14 +94,19 @@ export default function MapPage() {
       {error && <div className="error">{error}</div>}
 
       <div className="map-wrap">
-        <OutageMap
-          key={center.join(",")}
-          mode={mode}
-          cells={data?.cells ?? []}
-          states={data?.states ?? []}
-          center={center}
-          zoom={zoom}
-        />
+        {tiles ? (
+          <OutageMap
+            key={center.join(",")}
+            mode={mode}
+            cells={data?.cells ?? []}
+            states={data?.states ?? []}
+            center={center}
+            zoom={zoom}
+            tiles={tiles}
+          />
+        ) : (
+          <div className="empty">Loading map…</div>
+        )}
       </div>
 
       <div className="map-legend">

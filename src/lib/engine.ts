@@ -4,9 +4,11 @@
 
 import { EventEmitter } from "node:events";
 import { AbuseGuard } from "./abuse";
-import { AlertManager, ConsoleEmailTransport, type AlertMessage } from "./alerts";
+import { AlertManager, ConsoleEmailTransport, ResendEmailTransport, type AlertMessage, type EmailTransport, type PushSender } from "./alerts";
 import { BaselineModel, classify, hourOfWeek, priorBaseline15, THRESHOLDS, type SourceVote } from "./detection";
 import { getState, lookupZip, nearbyZips, stateShare, STATES, toCell, zipsInState, type Place } from "./geo";
+import { persistenceFromEnv, type Persistence } from "./persistence";
+import { pushFromEnv } from "./push";
 import { getService, SERVICES } from "./services";
 import { LICENSED_SOURCES, licensedAdapter } from "./sources/licensed";
 import { Simulator } from "./sources/simulator";
@@ -48,8 +50,13 @@ export class Engine {
   readonly store = new Store();
   readonly guard = new AbuseGuard();
   readonly bus = new EventEmitter<Events>();
-  readonly email = new ConsoleEmailTransport();
-  readonly alerts = new AlertManager(this.email, (m) => this.bus.emit("alert", m));
+  readonly email: EmailTransport;
+  readonly push: PushSender;
+  readonly alerts: AlertManager;
+  readonly db: Persistence;
+  readonly publicUrl: string;
+  /** Resolves once saved data has been loaded. */
+  readonly ready: Promise<void>;
   readonly demo: boolean;
   readonly sim?: Simulator;
   readonly adapters: SourceAdapter[];
@@ -63,12 +70,31 @@ export class Engine {
   /** When the last tick finished; the health check watches this. */
   lastTickAt = Date.now();
   private lastLearned = 0;
+  private lastDbPrune = 0;
   private sourceNames = new Map<string, string>();
   private timer?: NodeJS.Timeout;
   lastPollErrors: { source: string; error: string; at: number }[] = [];
 
-  constructor(env: Env = process.env, now = Date.now()) {
+  constructor(
+    env: Env = process.env,
+    now = Date.now(),
+    deps: { db?: Persistence; email?: EmailTransport; push?: PushSender } = {},
+  ) {
     this.demo = env.DEMO_MODE !== "false";
+    this.publicUrl = (env.PUBLIC_URL || "http://localhost:3000").replace(/\/+$/, "");
+    this.db = deps.db ?? persistenceFromEnv(env);
+    this.email =
+      deps.email ??
+      (env.RESEND_API_KEY && env.EMAIL_FROM ? new ResendEmailTransport(env.RESEND_API_KEY, env.EMAIL_FROM) : new ConsoleEmailTransport());
+    this.push = deps.push ?? pushFromEnv(env);
+    const db = this.db;
+    this.alerts = new AlertManager(this.email, this.push, this.publicUrl, {
+      onSubscriptionSaved: (s) => db.saveSubscription(s),
+      onSubscriptionDeleted: (id) => db.deleteSubscription(id),
+      onThread: (id, slug, state) => db.saveThread(id, slug, state),
+      onMessage: (m) => db.saveMessage(m),
+      onLive: (m) => this.bus.emit("alert", m),
+    });
     this.weather = new WeatherAlerts(env.WEATHER_ALERTS_ENABLED !== "false");
     this.adapters = [...LICENSED_SOURCES.map((s) => licensedAdapter(s, env)), statuspageAdapter(env)];
     this.bus.setMaxListeners(1000);
@@ -79,6 +105,24 @@ export class Engine {
       this.backfill(now);
     }
     this.lastTick = now;
+    this.ready = this.restore(now);
+  }
+
+  /**
+   * Load saved data. Real user reports and alert subscriptions are always kept;
+   * outage history and learned baselines only outside demo mode, so simulated
+   * outages never end up in the permanent record.
+   */
+  private async restore(now: number): Promise<void> {
+    const saved = await this.db.init(now);
+    for (const r of saved.reports) this.store.addReport(r);
+    this.alerts.restore(saved.subscriptions, saved.threads, saved.messages);
+    if (this.demo) return;
+    this.baselines.load(saved.baselines);
+    for (const i of saved.incidents) {
+      this.incidents.push(i);
+      if (!i.end) this.open.set(this.snapKey(i.slug, i.area), i);
+    }
   }
 
   start(intervalMs: number): void {
@@ -120,6 +164,10 @@ export class Engine {
     this.lastTickAt = Date.now();
     this.alerts.evaluate(now, (slug, zip) => this.status(slug, { zip }, now));
     if (now % (30 * MINUTE) < 2 * MINUTE) this.store.prune(now);
+    if (now - this.lastDbPrune > 24 * HOUR) {
+      this.lastDbPrune = now;
+      this.db.prune(now);
+    }
     this.bus.emit("tick", now);
   }
 
@@ -152,6 +200,7 @@ export class Engine {
       deviceHash: verdict.deviceHash,
     };
     this.store.addReport(report);
+    this.db.saveReport(report);
     const nearby = Math.round(this.windowSum(service.slug, { zip: place.zip }, now, 60));
     return { ok: true, report, nearby };
   }
@@ -264,6 +313,7 @@ export class Engine {
       }
     }
     this.snapshot = next;
+    if (learn && live && !this.demo) this.db.saveBaselines(this.baselines.takeChanged());
   }
 
   private track(slug: string, area: string, level: StatusLevel, now: number, live: boolean): void {
@@ -273,15 +323,21 @@ export class Engine {
       const r: IncidentRecord = { slug, area, start: now, peak: level };
       this.open.set(key, r);
       this.incidents.push(r);
-      if (live) this.bus.emit("change", { ...r, level });
+      this.recordIncident(r, level, live);
     } else if (rec && level === "problems" && rec.peak !== "problems") {
       rec.peak = "problems";
-      if (live) this.bus.emit("change", { ...rec, level });
+      this.recordIncident(rec, level, live);
     } else if (rec && level === "ok") {
       rec.end = now;
       this.open.delete(key);
-      if (live) this.bus.emit("change", { ...rec, level });
+      this.recordIncident(rec, level, live);
     }
+  }
+
+  private recordIncident(r: IncidentRecord, level: StatusLevel, live: boolean): void {
+    if (!live) return;
+    this.bus.emit("change", { ...r, level });
+    if (!this.demo) this.db.saveIncident(r);
   }
 
   /** Replay the simulated last 24 hours so curves, baselines and history have data. */
@@ -434,13 +490,24 @@ function maskProfanity(s: string): string {
 
 const g = globalThis as unknown as { __rollercoaster?: Engine };
 
-export function getEngine(): Engine {
+/** The process-wide engine, once its saved data has loaded. */
+export async function getEngine(): Promise<Engine> {
   if (!g.__rollercoaster) {
     const engine = new Engine();
-    const interval = Math.max(15, Number(process.env.POLL_INTERVAL_SECONDS) || 60) * 1000;
-    engine.start(interval);
-    void engine.tick(Date.now());
     g.__rollercoaster = engine;
+    engine.ready
+      .then(() => {
+        const interval = Math.max(15, Number(process.env.POLL_INTERVAL_SECONDS) || 60) * 1000;
+        engine.start(interval);
+        void engine.tick(Date.now());
+      })
+      .catch((e) => {
+        console.error("[engine] could not load saved data", e);
+        // Let the next request try again (e.g. the database was still starting).
+        if (g.__rollercoaster === engine) g.__rollercoaster = undefined;
+      });
   }
-  return g.__rollercoaster;
+  const engine = g.__rollercoaster;
+  await engine.ready;
+  return engine;
 }

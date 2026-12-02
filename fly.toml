@@ -3,16 +3,25 @@ app = "rollercoaster-outages"
 primary_region = "dfw"
 
 [build]
-  # Uncomment and set for production map tiles (see README "Deploy").
-  # [build.args]
-  #   NEXT_PUBLIC_MAP_TILE_URL = "https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_KEY"
-  #   NEXT_PUBLIC_MAP_TILE_ATTRIBUTION = "&copy; MapTiler &copy; OpenStreetMap contributors"
+
+# Secrets (set with `fly secrets set NAME=value`, never in this file):
+#   DATABASE_URL      set automatically when you attach a Postgres database
+#   RESEND_API_KEY    email alerts
+#   VAPID_PRIVATE_KEY web push
+# Plain settings go in [env] below. See README "Deploy" for the full checklist.
 
 [env]
   DEMO_MODE = "true"
   # Real data sources that need no agreement (official status pages, NWS weather).
   SOURCE_STATUSPAGES_ENABLED = "true"
   WEATHER_ALERTS_ENABLED = "true"
+  # Fill these in before launch (README "Deploy"):
+  # PUBLIC_URL = "https://your-app-name.fly.dev"
+  # EMAIL_FROM = "Rollercoaster <alerts@yourdomain.com>"
+  # VAPID_PUBLIC_KEY = "..."
+  # VAPID_SUBJECT = "mailto:you@yourdomain.com"
+  # MAP_TILE_URL = "https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_KEY"
+  # MAP_TILE_ATTRIBUTION = "&copy; MapTiler &copy; OpenStreetMap contributors"
   POLL_INTERVAL_SECONDS = "60"
 
 [http_service]

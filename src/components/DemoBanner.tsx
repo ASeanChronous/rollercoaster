@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 export function DemoBanner() {
   const [demo, setDemo] = useState(false);
   useEffect(() => {
-    fetch("/api/health")
+    fetch("/api/config")
       .then((r) => r.json())
       .then((b: { demo?: boolean }) => setDemo(Boolean(b.demo)))
       .catch(() => undefined);

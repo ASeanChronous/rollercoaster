@@ -1,12 +1,15 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { ConsoleEmailTransport } from "@/lib/alerts";
 import { Engine } from "@/lib/engine";
 import { MINUTE } from "@/lib/time";
 
 const NOW = Date.UTC(2026, 9, 12, 23, 0); // a weekday evening in the US
 let engine: Engine;
+const outbox = new ConsoleEmailTransport();
 
 beforeAll(async () => {
-  engine = new Engine({ DEMO_MODE: "true" }, NOW);
+  engine = new Engine({ DEMO_MODE: "true" }, NOW, { email: outbox });
+  await engine.ready;
   await engine.tick(NOW);
 }, 60_000);
 
@@ -68,7 +71,10 @@ describe("engine (demo mode)", () => {
   });
 
   it("opens an alert thread for a subscriber in the outage area, then resolves it", () => {
-    const sub = engine.alerts.subscribe({ zip: "75201", serviceSlugs: ["spectrum"], minLevel: "possible", browser: true, email: "a@example.com" }, NOW);
+    const { sub, token } = engine.alerts.subscribe({ zip: "75201", serviceSlugs: ["spectrum"], minLevel: "possible", browser: true, email: "a@example.com" }, NOW);
+    // Only the confirmation email goes out until the address is confirmed.
+    expect(outbox.outbox.map((m) => m.subject)).toEqual(["Confirm your Rollercoaster outage alerts"]);
+    expect(engine.alerts.confirmEmail(sub.id, sub.emailKey)).toBe(true);
     const opened = engine.alerts.evaluate(NOW, () => engine.status("spectrum", { zip: "75201" }, NOW));
     expect(opened.map((m) => m.kind)).toEqual(["opened"]);
     // Same status again: no duplicate alert.
@@ -77,9 +83,9 @@ describe("engine (demo mode)", () => {
     const resolved = engine.alerts.evaluate(NOW + 90 * MINUTE, () => quiet);
     expect(resolved[0].kind).toBe("resolved");
     expect(resolved[0].durationMs).toBe(90 * MINUTE);
-    expect(engine.email.outbox.length).toBe(2);
+    expect(outbox.outbox.length).toBe(3);
     expect(engine.alerts.unsubscribe(sub.id, "wrong-token")).toBe(false);
-    expect(engine.alerts.unsubscribe(sub.id, sub.token)).toBe(true);
+    expect(engine.alerts.unsubscribe(sub.id, token)).toBe(true);
   });
 });
 

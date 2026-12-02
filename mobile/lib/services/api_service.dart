@@ -197,6 +197,23 @@ class ApiService {
     );
   }
 
+  /// Runtime settings from the server, e.g. which map tile provider to use.
+  Future<({String url, String attribution})?> getMapTiles() async {
+    final data = await _getJson('/api/config');
+    final tiles = data['tiles'] as Map<String, dynamic>?;
+    final url = tiles?['url'] as String?;
+    if (url == null || url.isEmpty) return null;
+    return (url: url, attribution: plainAttribution(tiles?['attribution'] as String? ?? ''));
+  }
+
+  /// The server sends HTML attribution for the web map; the app shows plain text.
+  static String plainAttribution(String html) => html
+      .replaceAll(RegExp(r'<[^>]*>'), '')
+      .replaceAll('&copy;', '©')
+      .replaceAll('&amp;', '&')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
   /// Outages Rollercoaster recorded for home-service providers in a ZIP's
   /// state (and nationwide) over the server's history window. Used by the
   /// bill credit claimer.

@@ -30,12 +30,6 @@ export interface StateLevel {
   possible: number;
 }
 
-// Map tiles. The OpenStreetMap default is fine for development but its usage
-// policy forbids heavy traffic; set these at build time for production.
-const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const TILE_ATTRIBUTION =
-  process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-
 const FILL: Record<StatusLevel, string> = { ok: "#0ca30c", possible: "#fab219", problems: "#d03b3b" };
 
 const topo = statesTopo as unknown as Topology<{ states: GeometryCollection }>;
@@ -47,12 +41,15 @@ export default function OutageMap({
   states,
   center,
   zoom,
+  tiles,
 }: {
   mode: "dots" | "states";
   cells: Cell[];
   states: StateLevel[];
   center: [number, number];
   zoom: number;
+  /** From /api/config, so the provider can change without a rebuild. */
+  tiles: { url: string; attribution: string };
 }) {
   const byFips = useMemo(() => new Map(states.map((s) => [s.fips, s])), [states]);
   const max = Math.max(1, ...cells.map((c) => c.count));
@@ -62,8 +59,8 @@ export default function OutageMap({
   return (
     <MapContainer center={center} zoom={zoom} minZoom={3} maxZoom={12} style={{ height: "100%", width: "100%" }} worldCopyJump>
       <TileLayer
-        attribution={TILE_ATTRIBUTION}
-        url={TILE_URL}
+        attribution={tiles.attribution}
+        url={tiles.url}
       />
       {mode === "states" && (
         <GeoJSON

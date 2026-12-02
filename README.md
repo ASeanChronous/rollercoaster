@@ -73,25 +73,34 @@ The app has to run as **one long-running server**. The engine keeps its data in 
    ```
    `--ha=false` matters: by default Fly starts two machines, and each would show different data. If you ever end up with two, run `fly scale count 1`.
 4. Open it with `fly open`. It's served at `https://<your-app-name>.fly.dev`. Check `/api/health` and `fly logs` if something looks wrong.
-5. **Custom domain (optional):** `fly certs add www.example.com`, then add the DNS records it prints at your domain registrar.
-6. **Map tiles (do this before sharing publicly):** OpenStreetMap's free tile server forbids heavy traffic. Create a free key at a tile provider such as [MapTiler](https://www.maptiler.com/cloud/), restrict it to your domain, uncomment `[build.args]` in `fly.toml` with your key, and run `fly deploy --ha=false` again.
+5. **Database.** Create a Postgres database and attach it; Fly stores its address as the `DATABASE_URL` secret, and the app creates its tables on first start:
+   ```bash
+   fly postgres create --name <your-app-name>-db --region dfw
+   fly postgres attach <your-app-name>-db
+   ```
+   Any Postgres works (Neon, Supabase, etc.): set it yourself with `fly secrets set DATABASE_URL=postgres://...`.
+6. **Email alerts.** Create a [Resend](https://resend.com) account, verify your sending domain, then `fly secrets set RESEND_API_KEY=re_...` and set `EMAIL_FROM` in `fly.toml`.
+7. **Web push.** Run `npx web-push generate-vapid-keys` once. `fly secrets set VAPID_PRIVATE_KEY=...`, and put `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` (a `mailto:` address) in `fly.toml`.
+8. **Map tiles.** OpenStreetMap's public servers forbid production traffic. Get a key from a tile provider such as [MapTiler](https://www.maptiler.com/cloud/), restrict it to your domain and app, and set `MAP_TILE_URL` and `MAP_TILE_ATTRIBUTION` in `fly.toml`. Both the website and the iOS app read them from the server at runtime, so changing provider needs no rebuild.
+9. **Public URL.** Set `PUBLIC_URL` in `fly.toml` to the site's address; it's used in email links.
+10. Run `fly deploy --ha=false`, then open `/api/health`. Its `readiness` section lists each production setting as OK or still to do.
+11. **Custom domain (optional):** `fly certs add www.example.com`, then add the DNS records it prints at your domain registrar.
 
-**Cost:** one `shared-cpu-1x` machine with 512 MB, which costs a few dollars a month (see [fly.io/pricing](https://fly.io/pricing)). The app uses about 230 MB.
+**Cost:** one `shared-cpu-1x` machine with 512 MB (the app uses about 230 MB) plus the smallest Postgres, a few dollars a month each (see [fly.io/pricing](https://fly.io/pricing)). Resend's free tier covers early email volume.
 
-**Settings** go in `[env]` in `fly.toml`. Secrets, such as data-feed keys once you have agreements, go in with `fly secrets set SOURCE_DOWNDETECTOR_URL=... SOURCE_DOWNDETECTOR_KEY=...`. Keep `DEMO_MODE = "true"` until real feeds are connected, so the "simulated" banner stays up.
+**Settings** go in `[env]` in `fly.toml`; secrets go in with `fly secrets set`. All of them are listed in `.env.example`. Keep `DEMO_MODE = "true"` until you launch on real data, so the "simulated" banner stays up.
 
-**Restarts reset data.** Each deploy or restart wipes reports, alerts and learned baselines (demo mode refills 24 hours of simulated history on boot). Moving storage to a database fixes this, and also allows more than one machine.
+**What's saved.** With a database attached, real user reports (90 days), outage history (400 days), alert subscriptions and their state, sent alerts (30 days) and learned "normal" levels survive restarts and deploys. In demo mode, simulated outages and baselines are never saved, so they can't leak into the real record. Management tokens are stored only as hashes.
+
+**Still one machine.** The engine runs in one process; keep `--ha=false`. Running several machines needs alert evaluation moved to a single worker first.
 
 To build and run the same image locally: `docker build -t rollercoaster . && docker run -p 3000:3000 rollercoaster`.
 
 ## Not production-ready yet
 
-- **Storage is in memory.** Reports, alerts and learned baselines are lost when the server restarts, and it runs as a single process. The next step is Postgres/PostGIS plus a time-series store, as in PRD §9. The `Store` class is the seam.
-- **Email is logged, not sent.** `ConsoleEmailTransport` needs a real provider (SES, Postmark, etc.) behind the `EmailTransport` interface.
-- **Browser alerts only arrive while a tab is open.** Background Web Push needs a service worker and VAPID keys.
+- **iOS push notifications** need an Apple Push Notification key and a push plugin in the app. Web push and email work now.
 - **No accounts.** Alert subscriptions are managed with a secret token kept in the browser.
-- **Map tiles** default to the public OpenStreetMap tile server, which doesn't allow heavy production traffic. Set `NEXT_PUBLIC_MAP_TILE_URL` (see Deploy) before launch.
 - **Detection thresholds** are starting values. Backtest them against real outage data before launch.
-- P1/P2 features (SMS, ISP-vs-service diagnosis, credit helper, backup ISP suggestions, power and map overlays, reliability scores, widgets) aren't built yet.
+- The diagnoser, credit claimer and watchlist exist in the iOS app but not yet on the website. SMS alerts, backup ISP suggestions, reliability scores and widgets aren't built.
 
 **Testing in a sandbox behind an HTTP proxy:** Node's built-in `fetch` ignores proxy settings unless you set `NODE_USE_ENV_PROXY=1`. Hosts like Fly connect directly and don't need it.

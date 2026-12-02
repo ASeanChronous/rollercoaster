@@ -73,6 +73,7 @@ export function priorBaseline15(baseRatePerHour: number, share: number, localHou
  */
 export class BaselineModel {
   private readonly cells = new Map<string, { mean: number; n: number }>();
+  private readonly dirty = new Set<string>();
 
   constructor(
     private readonly alpha = 0.1,
@@ -89,6 +90,23 @@ export class BaselineModel {
       cell.mean = cell.mean + this.alpha * (value - cell.mean);
       cell.n += 1;
     }
+    this.dirty.add(k);
+  }
+
+  /** Entries changed since the last call, for saving. */
+  takeChanged(): { key: string; how: number; mean: number; n: number }[] {
+    const out = [...this.dirty].map((k) => {
+      const c = this.cells.get(k)!;
+      const i = k.lastIndexOf("|");
+      return { key: k.slice(0, i), how: Number(k.slice(i + 1)), mean: c.mean, n: c.n };
+    });
+    this.dirty.clear();
+    return out;
+  }
+
+  /** Restore what was saved. */
+  load(rows: { key: string; how: number; mean: number; n: number }[]): void {
+    for (const r of rows) this.cells.set(`${r.key}|${r.how}`, { mean: r.mean, n: r.n });
   }
 
   baseline(key: string, how: number, prior: number): number {

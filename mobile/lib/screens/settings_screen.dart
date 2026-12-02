@@ -20,13 +20,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final state = context.read<AppState>();
     _urlController.text = state.storage.baseUrl;
     final savedProvider = state.storage.mapProvider;
-    // If the saved provider was cartodb with no key, default smoothly to esri
-    if (savedProvider == 'cartodb' && state.storage.mapApiKey.isEmpty) {
-      _selectedMapProvider = 'esri';
+    // A keyed provider saved without a key falls back to the server's default.
+    if (['cartodb', 'maptiler', 'mapbox'].contains(savedProvider) && state.storage.mapApiKey.isEmpty) {
+      _selectedMapProvider = 'server';
     } else {
-      _selectedMapProvider = ['esri', 'cartodb', 'maptiler', 'mapbox', 'osm'].contains(savedProvider)
+      _selectedMapProvider = ['server', 'esri', 'cartodb', 'maptiler', 'mapbox', 'osm'].contains(savedProvider)
           ? savedProvider
-          : 'esri';
+          : 'server';
     }
     _mapApiKeyController.text = state.storage.mapApiKey;
   }
@@ -151,11 +151,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       dropdownColor: const Color(0xFF1E293B),
                       style: const TextStyle(color: Colors.white, fontSize: 14),
                       items: const [
-                        DropdownMenuItem(value: 'esri', child: Text('Esri Dark Gray Canvas (Default - Free, No Key)')),
+                        DropdownMenuItem(value: 'server', child: Text('Rollercoaster default (recommended)')),
+                        DropdownMenuItem(value: 'esri', child: Text('Esri Dark Gray Canvas (No Key)')),
                         DropdownMenuItem(value: 'cartodb', child: Text('CartoDB Dark Matter (Requires Carto API Key)')),
                         DropdownMenuItem(value: 'maptiler', child: Text('MapTiler Cloud (Requires API Key)')),
                         DropdownMenuItem(value: 'mapbox', child: Text('Mapbox (Requires Access Token)')),
-                        DropdownMenuItem(value: 'osm', child: Text('OpenStreetMap Standard (Free, No Key)')),
+                        DropdownMenuItem(value: 'osm', child: Text('OpenStreetMap Standard (No Key, light use only)')),
                       ],
                       onChanged: (val) {
                         if (val != null) setState(() => _selectedMapProvider = val);

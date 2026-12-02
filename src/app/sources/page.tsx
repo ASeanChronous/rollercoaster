@@ -6,8 +6,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Data sources & methodology" };
 
-export default function SourcesPage() {
-  const engine = getEngine();
+export default async function SourcesPage() {
+  const engine = (await getEngine());
   return (
     <div className="stack">
       <div>
